@@ -26,6 +26,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "events_base.h"
+#include "kmc.h"
 #include "lattice.h"
 #include "state.h"
 
@@ -233,4 +235,57 @@ int32_t pylatkmc_test_lattice_nn1_degree(const Lattice *lat, int32_t site)
 int32_t pylatkmc_test_state_n_vac(const State *st)
 {
     return st ? st->n_vac : -1;
+}
+
+/* ---- Hop landing-site gate (test_hop_gate_runtime.py) ----
+ * Neither function below calls into another runtime file, so this helper
+ * still links into the smaller test libraries that omit kmc.c. */
+
+/* TEST ORACLE ONLY: never add this to the shipped runtime. A port of the
+ * runtime pre-check prototype from the hop-gate investigation, which skipped
+ * touchup_a at a vacant site with fewer than 2 occupied 1NN, so no hop could
+ * land there. For a model whose hops are all 1NN this equals the generated
+ * gate with min_final_coordination = 1 (the mover is one of the 2). Like the
+ * prototype it walks the 1NN CSR, so absent neighbours are never counted. */
+int pylatkmc_test_vacancy_accepts_atom(const Lattice *lat, const State *st, int32_t s)
+{
+    int n = 0;
+    for (int32_t e = lat->nn1_offsets[s]; e < lat->nn1_offsets[s + 1]; ++e)
+        if (st->species[lat->nn1_indices[e]] != SP_VACANT && ++n == 2) return 1;
+    return 0;
+}
+
+/* A KmcContext with its KmcRunConfig, for driving kmc_step_once / kmc_run from
+ * ctypes without mirroring either struct in Python. Output paths stay NULL,
+ * so kmc_run writes no files. ctx is the first member, so freeing the
+ * returned pointer frees both. */
+typedef struct {
+    KmcContext   ctx;
+    KmcRunConfig cfg;
+} TestKmc;
+
+KmcContext *pylatkmc_test_make_kmc_ctx(const Lattice *lat, State *st, AvailSites *as,
+                                       ActiveFilter *af, Rng *rng, double temperature_K,
+                                       uint64_t max_steps, uint64_t detached_removal_every,
+                                       int32_t *detach_queue, uint8_t *detach_seen)
+{
+    TestKmc *t = calloc(1, sizeof *t);
+    if (!t) return NULL;
+    t->cfg.max_steps = max_steps;
+    t->cfg.detached_removal_every = detached_removal_every;
+    t->ctx.lat = lat;
+    t->ctx.st = st;
+    t->ctx.as = as;
+    t->ctx.af = af;
+    t->ctx.rng = rng;
+    t->ctx.cfg = &t->cfg;
+    t->ctx.temperature_K = temperature_K;
+    t->ctx.detach_queue = detach_queue;
+    t->ctx.detach_seen = detach_seen;
+    return &t->ctx;
+}
+
+void pylatkmc_test_free_kmc_ctx(KmcContext *ctx)
+{
+    free(ctx);
 }
