@@ -8,6 +8,21 @@ All notable changes to pylatkmc are documented here, following
 
 ### Added
 
+- **Detached-atom removal (runtime option, off by default).** New `input.ini` key
+  `physics.detached_removal_every = K`. Every K steps, after the step's event and
+  before its sample output, atoms not connected by occupied 1NN links to the bottom
+  layer (`layer_index == 0`) are set to Vacant: single atoms and floating clusters,
+  every species (`runtime/src/core/detach.c`). No change to time, step or the RNG.
+  - Counted per species, separately from `n_dissolution`. Only when the option is on:
+    `summary.json` gains `n_detached_removed` and `n_detached_removed_Ni/_Fe/_Cr`,
+    `pykmc.out` gains trailing columns `n_det_Ni n_det_Fe n_det_Cr`, and
+    `aggregate_summary.json` gains `total_detached_removed` and a per-replica
+    `n_detached_removed`.
+  - With the option on, the vacancy list is sized to `n_sites`, so
+    `max_dissolution_events` no longer caps dissolution.
+  - With the key absent or `0`, every output file is byte-identical to before.
+  - No codegen change. Tests: `test_state_remove_detached.py` (ctypes) and
+    `test_detached_removal.py` (build+run on `ni_dissolution_demo`).
 - **Electrochemical dissolution events (Erlebacher/MESOSIM).** A new analytical,
   non-conservative event type: a surface atom leaves the lattice (its site
   becomes `Vacant`) with the coordination- and potential-dependent rate

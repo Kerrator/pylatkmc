@@ -413,8 +413,32 @@ ctx->st->time_s += dt;
 ctx->st->step   += 1;
 ```
 
-If `step % cfg->sample_every == 0`, write the trajectory frame
+Back in `kmc_run`: if detached removal is on, it runs now (7.9). Then,
+if `step % cfg->sample_every == 0`, write the trajectory frame
 (`xyz_writer`) and the per-step log row (`pykmc_out`).
+
+### 7.9 — Detached-atom removal (optional, off by default)
+
+With `physics.detached_removal_every = K > 0` in `input.ini`, `kmc_run`
+calls `state_remove_detached`
+([`runtime/src/core/detach.c`](../runtime/src/core/detach.c)) after
+every step whose number is a multiple of K, before that step's sample
+output. It flood-fills over occupied 1NN links (any species) from the
+occupied sites of the bottom layer (`layer_index == 0`). Every occupied
+site it does not reach is set to Vacant through `state_apply_actions`:
+single atoms and whole floating clusters, every species. If the bottom
+layer is empty it removes nothing and warns once on stderr.
+
+- No change to `time_s`, `step` or the RNG stream. The next step's full
+  rescan (7.1) picks up the new vacancies, so no rate refresh is needed.
+- A detached cluster has up to K steps to rejoin the slab. An atom that
+  hops into vacuum is deleted at the next check.
+- Removals are counted per species in `State.n_detached_removed[]`,
+  separately from `n_dissolution`.
+- With the option on, the vacancy list is sized to `n_sites`, so
+  `max_dissolution_events` no longer caps dissolution.
+- With the key absent or `0`, none of this runs and every output file is
+  byte-identical to a run without the feature.
 
 ---
 
@@ -434,6 +458,13 @@ For our example step at step=100:
 - `k_event = 6.32e6` is the rate this Process contributes (one
   invocation worth).
 - `Ea_eV = 0.6121` matches the bucket's mean.
+
+With detached removal on (7.9) the header and each row gain three
+cumulative columns, `n_det_Ni n_det_Fe n_det_Cr`, and `n_vac` is the
+count after that step's removal. `summary.json` then also has
+`n_detached_removed` and `n_detached_removed_Ni/_Fe/_Cr`, and the
+aggregate below has `total_detached_removed` plus a per-replica
+`n_detached_removed`.
 
 ---
 
