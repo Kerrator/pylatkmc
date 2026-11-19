@@ -116,9 +116,23 @@ Lattice *pylatkmc_test_make_lattice(int32_t n_sites,
         /*nn2_offsets=*/NULL, /*nn2_indices=*/NULL);
 }
 
+/* Copy a per-site layer_index array into a test lattice (detach tests).
+ * Returns 0 on success, -1 on bad input or allocation failure. */
+int pylatkmc_test_lattice_set_layer_index(Lattice *lat, const int8_t *layer_index)
+{
+    if (!lat || !layer_index || lat->n_sites <= 0) return -1;
+    int8_t *buf = malloc((size_t)lat->n_sites);
+    if (!buf) return -1;
+    memcpy(buf, layer_index, (size_t)lat->n_sites);
+    free(lat->layer_index);
+    lat->layer_index = buf;
+    return 0;
+}
+
 void pylatkmc_test_free_lattice(Lattice *lat)
 {
     if (!lat) return;
+    free(lat->layer_index);
     free(lat->positions);
     free(lat->nn1_offsets);
     free(lat->nn1_indices);

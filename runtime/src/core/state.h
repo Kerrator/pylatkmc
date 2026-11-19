@@ -33,6 +33,12 @@ typedef struct State {
      * rate_table entry is electrochemical. Appended at the END of the struct so
      * the ctypes test mirrors (which read a prefix) stay valid. */
     uint64_t  n_dissolution;
+
+    /* Atoms removed by detached-atom removal (INI physics.detached_removal_every),
+     * indexed by species code. Separate from n_dissolution. Sized SP_COUNT
+     * (events_base.h; checked by a _Static_assert in detach.c). Appended at the
+     * END of the struct for the same ctypes-prefix reason as n_dissolution. */
+    uint64_t  n_detached_removed[4];
 } State;
 
 int  state_alloc(State *st, int32_t n_sites, int32_t n_vac_max);
