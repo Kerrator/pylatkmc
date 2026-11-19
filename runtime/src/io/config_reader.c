@@ -51,6 +51,8 @@ static int set_key(InputConfig *cfg, const char *section, const char *key, const
         cfg->dissolution_prefactor_Hz = strtod(val, NULL);
     else if (strcmp(qual, "physics.max_dissolution_events") == 0)
         cfg->max_dissolution_events = strtoull(val, NULL, 10);
+    else if (strcmp(qual, "physics.detached_removal_every") == 0)
+        cfg->detached_removal_every = strtoull(val, NULL, 10);
     else if (strcmp(qual, "validation.rng_replay_path") == 0)
         snprintf(cfg->rng_replay_path, sizeof cfg->rng_replay_path, "%s", val);
     else {

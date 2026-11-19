@@ -136,7 +136,8 @@ int initconfig_load(const char *path, Lattice *lat_out, State *st_out,
      * caller passes max_dissolution_events as extra_vac_capacity; we always
      * keep at least a small floor of slack for exchange-type events. */
     int32_t slack = extra_vac_capacity > 4 ? extra_vac_capacity : 4;
-    int32_t n_vac_max = n_vac_initial + slack;
+    int32_t n_vac_max = (extra_vac_capacity == INITCONFIG_VAC_CAPACITY_ALL)
+                        ? N : n_vac_initial + slack;
 
     int scode = state_alloc(st_out, N, n_vac_max);
     if (scode != 0) {

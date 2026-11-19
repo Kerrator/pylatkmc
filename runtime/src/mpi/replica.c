@@ -88,8 +88,12 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
     ActiveFilter *af  = NULL;
     Rng           rng = {0};
 
-    int rc = initconfig_load(cfg->initconfig_path, &lat, &st,
-                             (int32_t)cfg->max_dissolution_events);
+    /* Detached removal can vacate any site, so it sizes the vacancy list to
+     * n_sites (which also lifts the max_dissolution_events cap). */
+    int32_t extra_vac = (cfg->detached_removal_every > 0)
+                        ? INITCONFIG_VAC_CAPACITY_ALL
+                        : (int32_t)cfg->max_dissolution_events;
+    int rc = initconfig_load(cfg->initconfig_path, &lat, &st, extra_vac);
     if (rc != 0) {
         fprintf(stderr, "[rank %d] initconfig_load(%s) failed: %d\n",
                 rep->rank, cfg->initconfig_path, rc);
@@ -136,6 +140,20 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
     }
     active_filter_compute_static(af, &lat);
 
+    /* Scratch for detached removal; only allocated when the option is on. */
+    int32_t *detach_queue = NULL;
+    uint8_t *detach_seen  = NULL;
+    if (cfg->detached_removal_every > 0) {
+        detach_queue = malloc((size_t)lat.n_sites * sizeof *detach_queue);
+        detach_seen  = malloc((size_t)lat.n_sites * sizeof *detach_seen);
+        if (!detach_queue || !detach_seen) {
+            fprintf(stderr, "[rank %d] detached-removal scratch alloc failed\n", rep->rank);
+            free(detach_queue); free(detach_seen);
+            active_filter_free(af); avail_sites_free(as); state_free(&st); lattice_free(&lat);
+            return -ENOMEM;
+        }
+    }
+
     rng_seed(&rng, cfg->base_seed, (uint32_t)rep->rank);
 
     char traj_path[600], log_path[600], summary_path[600];
@@ -148,6 +166,7 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
         .max_time_s    = cfg->max_time_s,
         .sample_every  = cfg->sample_every,
         .summary_every = cfg->summary_every,
+        .detached_removal_every = cfg->detached_removal_every,
         .out_dir       = rep->out_dir,
         .traj_path     = traj_path,
         .log_path      = log_path,
@@ -158,11 +177,15 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
         .lat = &lat, .st = &st, .as = as, .af = af, .rng = &rng,
         .cfg = &run_cfg, .temperature_K = cfg->temperature_K,
         .overpotential_phi_eV = cfg->overpotential_phi_eV,
+        .detach_queue = detach_queue, .detach_seen = detach_seen,
     };
 
     printf("[rank %d] run: %d sites, %d vacancies, T=%.1f K, max_steps=%llu, n_procs=%d\n",
            rep->rank, lat.n_sites, st.n_vac, cfg->temperature_K,
            (unsigned long long)cfg->max_steps, (int)pylatkmc_n_procs);
+    if (cfg->detached_removal_every > 0)
+        printf("[rank %d] detached removal every %llu steps\n",
+               rep->rank, (unsigned long long)cfg->detached_removal_every);
 
     int run_rc = kmc_run(&ctx);
 
@@ -184,6 +207,8 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
 
     write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg);
 
+    free(detach_queue);
+    free(detach_seen);
     active_filter_free(af);
     avail_sites_free(as);
     state_free(&st);
