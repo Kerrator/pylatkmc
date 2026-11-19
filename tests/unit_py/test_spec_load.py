@@ -205,3 +205,37 @@ def test_species_named_occupied_rejected(name: str) -> None:
     generated C (SP_OCCUPIED / nr_*_occupied_at_*)."""
     with pytest.raises(ValidationError, match="reserved"):
         ModelSpec(**_minimal_spec(species=["Vacant", "Ni", name]))  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------
+# rate_data.hop_min_final_coordination (hop landing-site gate)
+# ------------------------------------------------------------------
+ALL_SPECS = sorted((REPO_ROOT / "models").glob("*/*.kmcspec.toml"))
+
+
+@pytest.mark.parametrize("spec_path", ALL_SPECS, ids=lambda p: p.parent.name)
+def test_hop_min_final_coordination_defaults_off(spec_path: Path) -> None:
+    assert load(spec_path).rate_data.hop_min_final_coordination == 0
+
+
+def _write_gated_spec(tmp_path: Path, line: str) -> Path:
+    src = REPO_ROOT / "models" / "ni_example" / "ni_example.kmcspec.toml"
+    csv = src.parent / "data" / "rate_lookup_table_family.csv"
+    text = src.read_text().replace('"data/rate_lookup_table_family.csv"', f'"{csv}"')
+    text = text.replace("[rate_data]\n", f"[rate_data]\n{line}\n")
+    out = tmp_path / "gated.kmcspec.toml"
+    out.write_text(text)
+    return out
+
+
+def test_hop_min_final_coordination_read_by_loader(tmp_path: Path) -> None:
+    """The key is actually read (RateData does not forbid extra keys, so a
+    misspelt key would be silently ignored; this pins the spelling)."""
+    spec = load(_write_gated_spec(tmp_path, "hop_min_final_coordination = 1"))
+    assert spec.rate_data.hop_min_final_coordination == 1
+
+
+@pytest.mark.parametrize("bad", [-1, 12])
+def test_hop_min_final_coordination_out_of_range_rejected(tmp_path: Path, bad: int) -> None:
+    with pytest.raises(ValidationError, match="hop_min_final_coordination"):
+        load(_write_gated_spec(tmp_path, f"hop_min_final_coordination = {bad}"))
