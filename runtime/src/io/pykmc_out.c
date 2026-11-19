@@ -3,14 +3,20 @@
 #include <errno.h>
 #include <string.h>
 
-int pykmc_out_open(PykmcOutWriter *w, const char *path)
+#include "events_base.h"   /* SP_NI, SP_FE, SP_CR */
+
+int pykmc_out_open(PykmcOutWriter *w, const char *path, int detached_cols)
 {
     if (!w || !path) return -EINVAL;
     memset(w, 0, sizeof(*w));
     w->fp = fopen(path, "w");
     if (!w->fp) return -errno;
     /* Column header. v0.2 schema; see pykmc_out.h for the column meanings. */
-    fputs("# step time_s dt_s n_vac k_tot k_event Ea_eV proc_id site\n", w->fp);
+    if (detached_cols)
+        fputs("# step time_s dt_s n_vac k_tot k_event Ea_eV proc_id site"
+              " n_det_Ni n_det_Fe n_det_Cr\n", w->fp);
+    else
+        fputs("# step time_s dt_s n_vac k_tot k_event Ea_eV proc_id site\n", w->fp);
     return 0;
 }
 
@@ -25,9 +31,22 @@ int pykmc_out_write_row(PykmcOutWriter *w,
                         uint64_t step, double time_s, double dt_s,
                         int32_t n_vac, double k_tot,
                         double k_event, double Ea_eV,
-                        int32_t proc_id, int32_t site)
+                        int32_t proc_id, int32_t site,
+                        const uint64_t *n_det)
 {
     if (!w || !w->fp) return -EINVAL;
+    if (n_det) {
+        fprintf(w->fp,
+                "%llu %.9e %.6e %d %.6e %.6e %.4f %d %d %llu %llu %llu\n",
+                (unsigned long long)step,
+                time_s, dt_s, n_vac,
+                k_tot, k_event, Ea_eV,
+                proc_id, site,
+                (unsigned long long)n_det[SP_NI],
+                (unsigned long long)n_det[SP_FE],
+                (unsigned long long)n_det[SP_CR]);
+        return 0;
+    }
     fprintf(w->fp,
             "%llu %.9e %.6e %d %.6e %.6e %.4f %d %d\n",
             (unsigned long long)step,

@@ -14,19 +14,27 @@
  *     them. To map back to a human-readable Process name, cross-reference
  *     proclist.c's `enum { P_<name>, ... }` for the model.
  *   - `site` is the absolute anchor site index where the event fired.
+ *
+ * Only when detached removal is on (physics.detached_removal_every > 0) the
+ * header and every row gain three trailing cumulative columns
+ *   n_det_Ni n_det_Fe n_det_Cr
+ * (atoms removed as detached so far, per species). Open with
+ * detached_cols != 0 and pass the State.n_detached_removed array as n_det;
+ * with detached_cols == 0 / n_det == NULL the file is unchanged.
  */
 
 typedef struct {
     FILE *fp;
 } PykmcOutWriter;
 
-int  pykmc_out_open(PykmcOutWriter *w, const char *path);
+int  pykmc_out_open(PykmcOutWriter *w, const char *path, int detached_cols);
 void pykmc_out_close(PykmcOutWriter *w);
 
 int  pykmc_out_write_row(PykmcOutWriter *w,
                          uint64_t step, double time_s, double dt_s,
                          int32_t n_vac, double k_tot,
                          double k_event, double Ea_eV,
-                         int32_t proc_id, int32_t site);
+                         int32_t proc_id, int32_t site,
+                         const uint64_t *n_det);  /* [SP_COUNT] or NULL */
 
 #endif /* LATKMC_PYKMC_OUT_H */

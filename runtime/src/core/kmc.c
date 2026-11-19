@@ -194,7 +194,7 @@ int kmc_run(KmcContext *ctx)
         }
     }
     if (cfg->log_path && cfg->log_path[0]) {
-        rc = pykmc_out_open(&out_log, cfg->log_path);
+        rc = pykmc_out_open(&out_log, cfg->log_path, cfg->detached_removal_every > 0);
         if (rc != 0) {
             fprintf(stderr, "kmc_run: pykmc_out_open(%s) failed: %d\n", cfg->log_path, rc);
             xyz_close(&xyz);
@@ -247,7 +247,9 @@ int kmc_run(KmcContext *ctx)
                                      ctx->st->n_vac,
                                      avail_sites_r_tot(ctx->as),
                                      k_event, Ea_eV,
-                                     proc_done, site_done);
+                                     proc_done, site_done,
+                                     (cfg->detached_removal_every > 0)
+                                         ? ctx->st->n_detached_removed : NULL);
             }
         }
     }
