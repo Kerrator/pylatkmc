@@ -35,6 +35,9 @@
  * calls state_remove_detached (detach.c) before the step's sample output.
  * No time, step or RNG change; the next kmc_step_once picks the new
  * vacancies up in its full rescan (stage 1), so no rate refresh is needed.
+ * With K > 0 on a model generated without the hop landing-site gate (no
+ * PYLATKMC_HOP_MIN_FINAL_COORDINATION in proclist.h), kmc_run prints one
+ * stderr warning at its start; the run itself is unchanged.
  *
  * The generated `proclist.c` provides:
  *   - touchup_a() — the decision tree
@@ -181,6 +184,17 @@ int kmc_run(KmcContext *ctx)
 {
     if (!ctx || !ctx->cfg) return -EINVAL;
     const KmcRunConfig *cfg = ctx->cfg;
+
+#ifndef PYLATKMC_HOP_MIN_FINAL_COORDINATION
+    /* proclist.h defines this macro only when every hop carries the landing-
+     * site gate (spec rate_data.hop_min_final_coordination > 0). Without it,
+     * hops land atoms with no occupied neighbour and removal deletes them. */
+    if (cfg->detached_removal_every > 0)
+        fprintf(stderr,
+            "[kmc] warning: detached removal on an ungated model evaporates the slab; "
+            "set rate_data.hop_min_final_coordination = 1 in the model spec and "
+            "regenerate (proclist.h then defines PYLATKMC_HOP_MIN_FINAL_COORDINATION)\n");
+#endif
 
     XyzWriter       xyz = {0};
     PykmcOutWriter  out_log = {0};

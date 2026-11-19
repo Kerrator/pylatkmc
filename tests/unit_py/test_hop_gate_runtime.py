@@ -72,6 +72,7 @@ RUNTIME_SOURCES = [
 
 SP_VACANT, SP_NI = 0, 1
 T_K = 500.0
+WARNING = "detached removal on an ungated model evaporates the slab"
 
 # ---------------------------------------------------------------------------
 # FCC(100) slab geometry
@@ -818,3 +819,26 @@ def test_gated_run_never_lands_a_mover_unsupported(runtime, model) -> None:
     assert _run_steps(runtime(model, 1), sp, 5000, seed=11) == (5000, 0)
     done_u, unsupported_u = _run_steps(runtime(model, 0), sp, 5000, seed=11)
     assert done_u == 5000 and unsupported_u > 0
+
+
+# ---------------------------------------------------------------------------
+# kmc.c: warning for detached removal on an ungated model
+# ---------------------------------------------------------------------------
+
+
+def test_kmc_run_warns_once_for_removal_on_ungated_model(runtime, capfd) -> None:
+    """kmc_run prints one stderr warning at its start when
+    detached_removal_every > 0 and proclist.h does not define
+    PYLATKMC_HOP_MIN_FINAL_COORDINATION; not with removal off, and not on a
+    gated model. Removal runs 3 times here; the warning still appears once."""
+    for m, every, n_warnings in ((0, 0, 0), (0, 3, 1), (1, 3, 0)):
+        rt = runtime("all_dirs", m)
+        capfd.readouterr()
+        loop = _Loop(rt, SLAB.slab(4), seed=5, max_steps=9, removal_every=every)
+        try:
+            assert rt.lib.kmc_run(loop.ctx) == 0
+            assert _CState.from_address(loop.st).step == 9
+        finally:
+            loop.close()
+        err = capfd.readouterr().err
+        assert err.count(WARNING) == n_warnings, (m, every, err)

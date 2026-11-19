@@ -73,7 +73,9 @@ int kmc_step_once(KmcContext *ctx,
  * configured. If cfg->detached_removal_every = K > 0, after every step whose
  * number is a multiple of K (and before that step's sample output) atoms not
  * connected to the bottom layer are removed (state_remove_detached); a
- * negative return from it aborts the run with that code. */
+ * negative return from it aborts the run with that code. With K > 0 and no
+ * PYLATKMC_HOP_MIN_FINAL_COORDINATION in proclist.h (an ungated model), one
+ * warning is printed on stderr at the start of the run. */
 int kmc_run(KmcContext *ctx);
 
 #endif /* LATKMC_KMC_H */

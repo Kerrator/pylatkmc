@@ -18,7 +18,8 @@ new keys/columns; constructed dust is removed after one K=1 step with correct
 per-species counts and unchanged time/n_dissolution; removal happens on
 multiples of K before that step's frame; a run where nothing detaches has the
 same trajectory as option off; the next step's rates are computed from the
-post-removal state.
+post-removal state; the ungated-model warning appears once with removal on and
+never with it off.
 
 Skipped if cmake/MPI/scipy is unavailable or the binary cannot be launched.
 """
@@ -53,6 +54,10 @@ NEW_SUMMARY_KEYS = (
     "n_detached_removed_Fe",
     "n_detached_removed_Cr",
 )
+
+# kmc.c warns once per run when removal is on and the model has no hop
+# landing-site gate; ni_dissolution_demo is ungated.
+UNGATED_WARNING = "detached removal on an ungated model evaporates the slab"
 
 # Constructed slab: 8x8, 4 atom layers (0-3) + 6 vacant adatom layers (4-9).
 NX = NY = 8
@@ -321,6 +326,7 @@ def test_option_off_absent_and_zero_identical(
         assert a == (rep_b / name).read_bytes(), f"{name} differs"
         assert b"detached" not in a and b"n_det" not in a, f"{name} has a new key/column"
     assert "unknown key" not in err_b
+    assert UNGATED_WARNING not in err_a and UNGATED_WARNING not in err_b
     header, rows = _log(rep_a / "pykmc.out")
     assert len(header.split()) == 10 and all(len(r) == 9 for r in rows)
 
@@ -333,6 +339,7 @@ def test_constructed_dust_removed_after_one_step(
         demo_binary, tmp_path, "on", dust["path"], steps=1, extra="detached_removal_every = 1\n"
     )
     assert "unknown key" not in err_on
+    assert err_on.count(UNGATED_WARNING) == 1
 
     k = dust["kmcinit"]
     frames_off = _frames(rep_off / "trajkmc.xyz")
