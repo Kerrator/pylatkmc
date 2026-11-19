@@ -120,8 +120,10 @@ class ShellCondition(BaseModel):  # NEW in v0.3
     sites without that local environment."""
     coord: CoordOffset
     shell: Literal["1nn", "2nn"]
-    species: str
+    species: str                 # a spec species, or the reserved "Occupied"
     count: int                   # >= 0
+    op: Literal["eq", "ge"] = "eq"   # "ge" only at NC_ANCHOR with count >= 1
+                                     # (hop landing-site gate, see below)
 
 class Bystander(BaseModel):       # SOFT rate modulator (v0.4 stub today)
     coord: CoordOffset
@@ -284,6 +286,74 @@ vacancies in the mover's local environment.
 The full bundled `proclist.c` for ni_fe_cr_v1 grows from ~5000 (v0.2)
 to ~5500 (v0.3) lines from the count-loop emission; still compiles in
 ~5s with `-O2 -Wall -Wextra -Werror`.
+
+### Hop landing-site gate (`op="ge"`, off by default)
+
+The bucket gates above read only the mover's environment at its
+origin. Nothing in an ungated model looks at the landing site, so an
+atom can hop to a site where it has no occupied neighbour. There it
+freezes, because no Process exists for nv1 = 12. Setting
+`rate_data.hop_min_final_coordination = m` in the spec (strict int
+0..11, default 0 = off) adds one more ShellCondition to every hop:
+
+```python
+ShellCondition(coord=ANCHOR, shell="1nn", species="Occupied", count=t, op="ge")
+```
+
+- **Threshold.** The mover must keep >= m occupied 1NN at the landing
+  site, not counting its own vacated origin. Checked on the pre-hop
+  state at the vacant anchor, that is **t = m + 1 for a 1NN-direction
+  hop** (the mover is one of the anchor's 1NN and is counted) and
+  **t = m for a 2NN-direction hop** (it is not).
+  `translator.landing_gate_threshold(direction, m)` classifies the
+  direction from `BULK_1NN_DIRS` vs `SURFACE_2NN_DIRS + BULK_2NN_DIRS`.
+  With m > 0 an unknown bucket axis raises instead of being dropped
+  (`li` is still skipped). On ni_example's table, m = 1 gates all 318
+  hops: 312 at `>= 2` and 6 at `>= 1`.
+- **IR rules.** `op="ge"` is allowed only at `NC_ANCHOR` and only with
+  `count >= 1`, so a lower bound is never compared against the `-1`
+  stub sentinel. `"Occupied"` is a reserved pseudo-species, not a spec
+  species (`spec.py` rejects the name in any case): any present 1NN
+  whose species is not Vacant. `op="eq"` is the default and is left
+  out on serialisation, so existing Processes compare and serialise as
+  before.
+- **Counting.** Occupied is counted over the anchor's nn1 CSR row
+  (present neighbours only) with `_sp != SP_VACANT && _sp < SP_COUNT`.
+  The void species 255 at `species[n_sites]` never counts as support,
+  and the bottom and top layers (8 present 1NN) get no phantom
+  neighbours.
+- **Hoisting.** `compile_decision_tree` lifts the anchor `op="ge"`
+  triples out of the leaves. The anchor's occupied count is computed
+  once at the top of `case SP_VACANT`, and the hop subtrees are split
+  into one guarded group per threshold; the leaves do not re-test it.
+  Exact-count (`eq`) gates, including every bucket gate and every
+  dissolution gate, take the leaf path unchanged. **An ungated
+  proclist is therefore byte-identical to one generated before the
+  gate existed.** Groups are ordered by a stable sort of their guard
+  strings, so a gated `touchup_a` enrols 2NN hops before 1NN hops.
+  Gated ni_example (m = 1):
+
+  ```c
+  case SP_VACANT: {
+      /* hoisted anchor counts for op=ge gates: computed once per anchor */
+      int nr_1nn_occupied_at_anchor = -1;
+      /* … nn1 CSR walk: if (_sp != SP_VACANT && _sp < SP_COUNT) ++ … */
+      if (nr_1nn_occupied_at_anchor >= 1) { /* 2NN-direction hop subtree */ }
+      if (nr_1nn_occupied_at_anchor >= 2) { /* 1NN-direction hop subtree */ }
+  ```
+
+- **Declaration.** `proclist.h` defines
+  `PYLATKMC_HOP_MIN_FINAL_COORDINATION <m>` only when every emitted hop
+  carries the gate. m is derived from the Process list (the minimum
+  over hops), not from the spec, so a generator that forgets the
+  keyword gives a binary without the macro. `pylatkmc-gen build` prints
+  one `hop landing-site gate ON` line and `pylatkmc-gen info` prints the
+  value. `kmc_run` prints one stderr warning (per rank) when
+  `physics.detached_removal_every > 0` and the macro is absent.
+- **Limit.** The gate protects only the mover. A gated hop can still
+  strand a bystander that rested on the mover alone, and dissolution
+  can strand atoms too; see
+  [HOW_IT_WORKS §7.9](HOW_IT_WORKS.md#79--detached-atom-removal-optional-off-by-default).
 
 ## Runtime: per-step pipeline
 

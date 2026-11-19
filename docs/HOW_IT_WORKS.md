@@ -440,6 +440,33 @@ layer is empty it removes nothing and warns once on stderr.
 - With the key absent or `0`, none of this runs and every output file is
   byte-identical to a run without the feature.
 
+**Use removal only on a model with the hop landing-site gate.** Without
+the gate (`rate_data.hop_min_final_coordination = 0`, the default), hops
+land atoms on sites with no occupied neighbour. The detached population
+refills between checks, and each check deletes it, so removal evaporates
+the slab, substrate included. An ungated Au-Ag Ag56 control with K = 1000
+lost 7,542 of 7,636 Au and trapped at step 81,986. `kmc_run` therefore
+prints one stderr warning at the start when K > 0 and `proclist.h` does
+not define `PYLATKMC_HOP_MIN_FINAL_COORDINATION`. It prints once per rank,
+so `mpirun -n N` shows N copies. With the gate on
+([PATTERN_DB](PATTERN_DB.md#hop-landing-site-gate-opge-off-by-default)),
+no hop leaves its own mover unsupported. **The gate protects only the
+mover, though.** A supported hop can strand a bystander that rested on
+the mover alone, and a dissolution event can strand an atom that rested
+on the dissolved atom. On a gated model, removal cleans up these rare
+events; a count of 0 is not guaranteed. How often they happen depends on
+the model:
+
+- Au-Ag controls: 0 removed in 3e5 gated steps (Ag56 2e5, Ag75 1e5), with
+  the connectivity check run after every step.
+- Ni-Fe-hop controls: 0 removed in 2.0e6 gated steps at each of Ag56 and
+  Ag75 (K = 1000).
+- Toy `ni_example` slab in the ctypes tests: 236 stranding events
+  (257 atoms) in 5,000 gated steps from a rough start.
+
+The Au-Ag and Ni-Fe-hop figures are single-seed, short-horizon scoping
+runs.
+
 ---
 
 ## Stage 8 — pykmc.out logged
