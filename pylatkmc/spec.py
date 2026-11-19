@@ -207,6 +207,15 @@ class ModelSpec(BaseModel):
             )
         if len(set(v)) != len(v):
             raise ValueError(f"duplicate species in list: {v}")
+        # "Occupied" is the reserved ShellCondition pseudo-species (any
+        # non-Vacant neighbour; pylatkmc.processes.OCCUPIED). A real species of
+        # that name (any case) would collide with it in the generated C.
+        reserved = [s for s in v if s.lower() == "occupied"]
+        if reserved:
+            raise ValueError(
+                f"species name {reserved[0]!r} is reserved (the 'Occupied' "
+                f"ShellCondition pseudo-species); rename it"
+            )
         return v
 
     @model_validator(mode="after")

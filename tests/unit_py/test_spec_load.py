@@ -196,3 +196,12 @@ def test_n_cube_entries_never_exceeds_cap() -> None:
 def test_has_mover_species_axis() -> None:
     spec = load(EXAMPLE_SPEC)
     assert spec.has_mover_species_axis() is True
+
+
+@pytest.mark.parametrize("name", ["Occupied", "occupied", "OCCUPIED"])
+def test_species_named_occupied_rejected(name: str) -> None:
+    """'Occupied' is the reserved ShellCondition pseudo-species (any non-Vacant
+    neighbour); a real species of that name would collide with it in the
+    generated C (SP_OCCUPIED / nr_*_occupied_at_*)."""
+    with pytest.raises(ValidationError, match="reserved"):
+        ModelSpec(**_minimal_spec(species=["Vacant", "Ni", name]))  # type: ignore[arg-type]

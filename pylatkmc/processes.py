@@ -55,9 +55,23 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 _FROZEN = ConfigDict(frozen=True, str_strip_whitespace=True)
+
+# Reserved ShellCondition pseudo-species: any PRESENT neighbour whose species is
+# not Vacant. It is not a real species (spec.py rejects a species of this name),
+# and the emitter counts it over the CSR shell with an explicit `< SP_COUNT`
+# guard so the void/stub species (255) can never count as occupied.
+OCCUPIED = "Occupied"
 
 
 # Valid NeighbourCode names. MUST stay in sync with the C enum in
@@ -188,7 +202,8 @@ _SHELL_NAMES: tuple[str, ...] = ("1nn", "2nn")
 
 class ShellCondition(BaseModel):
     """Hard count-gate: the site at `coord` must have **exactly** `count`
-    sites in its `shell` whose species equals `species`.
+    sites in its `shell` whose species equals `species` (``op="eq"``, the
+    default), or **at least** `count` of them (``op="ge"``).
 
     Used to thread bucket-key context (`nv1=4_nv2=1` and similar)
     through to runtime gating. The catalogue's bucketing was the only
@@ -210,9 +225,18 @@ class ShellCondition(BaseModel):
         these two; richer shells are a future extension.
     species : str
         Species name to count (e.g. "Vacant", "Fe"). Must match one of
-        the spec's species names.
+        the spec's species names, or be the reserved pseudo-species
+        ``OCCUPIED`` ("Occupied"): any present neighbour that is not Vacant.
     count : int (>= 0)
-        Required exact count of `species` in `coord`'s `shell`.
+        Required count of `species` in `coord`'s `shell` (exact for "eq",
+        a lower bound for "ge").
+    op : "eq" | "ge"
+        Comparison. Default "eq" (exact). "ge" is allowed ONLY at
+        ``NC_ANCHOR`` and ONLY with ``count >= 1``: the anchor is always a
+        real site, and a positive lower bound can never be met by the -1
+        stub-site sentinel, so a ge gate cannot silently pass on a void
+        site. The default is omitted when serialising, so existing
+        Processes serialise exactly as before this field existed.
     """
 
     model_config = _FROZEN
@@ -221,6 +245,31 @@ class ShellCondition(BaseModel):
     shell: Literal["1nn", "2nn"]
     species: str = Field(..., min_length=1)
     count: int = Field(..., ge=0)
+    op: Literal["eq", "ge"] = "eq"
+
+    @model_validator(mode="after")
+    def _check_ge_gate(self) -> ShellCondition:
+        if self.op == "ge":
+            if self.coord.code != "NC_ANCHOR":
+                raise ValueError(
+                    f"ShellCondition op='ge' is only allowed at NC_ANCHOR; got "
+                    f"coord={self.coord.code} (a non-anchor coord can resolve to "
+                    f"the stub site, whose -1 count sentinel a lower bound must "
+                    f"never be compared against)"
+                )
+            if self.count < 1:
+                raise ValueError(
+                    f"ShellCondition op='ge' requires count >= 1; got count="
+                    f"{self.count} (>= 0 is always true)"
+                )
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_default_op(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data: dict[str, object] = handler(self)
+        if self.op == "eq":
+            data.pop("op", None)
+        return data
 
 
 class Bystander(BaseModel):
@@ -315,7 +364,8 @@ class Process(BaseModel):
     shell_conditions : tuple[ShellCondition, ...]
         Hard count gates ANDed with `conditions` at touchup time.
         Each ShellCondition specifies an exact count of a species in
-        a 1NN or 2NN shell at some coord (typically the mover). Empty
+        a 1NN or 2NN shell at some coord (typically the mover), or (op="ge",
+        anchor only) a lower bound such as the hop landing-site gate. Empty
         by default — backward-compatible with v0.2.
     bystanders : tuple[Bystander, ...]
         Optional rate-modulating soft counts. Empty = scalar rate.
@@ -405,4 +455,5 @@ __all__ = (
     "Process",
     "NEIGHBOUR_CODES",
     "ANCHOR_COORD",
+    "OCCUPIED",
 )
