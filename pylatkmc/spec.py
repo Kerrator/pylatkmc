@@ -136,7 +136,8 @@ class RateData(BaseModel):
     # Passed to translator.translate_all(min_final_coordination=m). NOTE: this
     # model does not forbid extra keys, so a misspelt key is silently ignored;
     # `pylatkmc-gen build` prints one line confirming the gate when m > 0.
-    hop_min_final_coordination: int = Field(default=0, ge=0, le=11)
+    # strict: a TOML bool/string/float (true, "1", 1.0) is rejected, not coerced.
+    hop_min_final_coordination: int = Field(default=0, ge=0, le=11, strict=True)
 
     @field_validator("primary", "family_table", "fallback_scalar")
     @classmethod

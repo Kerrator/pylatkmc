@@ -239,3 +239,11 @@ def test_hop_min_final_coordination_read_by_loader(tmp_path: Path) -> None:
 def test_hop_min_final_coordination_out_of_range_rejected(tmp_path: Path, bad: int) -> None:
     with pytest.raises(ValidationError, match="hop_min_final_coordination"):
         load(_write_gated_spec(tmp_path, f"hop_min_final_coordination = {bad}"))
+
+
+@pytest.mark.parametrize("bad", ["true", '"1"', "1.0"], ids=["bool", "string", "float"])
+def test_hop_min_final_coordination_must_be_a_toml_integer(tmp_path: Path, bad: str) -> None:
+    """The field is strict: a TOML bool, string or float is rejected rather
+    than coerced to m=1 (lax pydantic int would load `true`, "1" and 1.0 as 1)."""
+    with pytest.raises(ValidationError, match="hop_min_final_coordination"):
+        load(_write_gated_spec(tmp_path, f"hop_min_final_coordination = {bad}"))
