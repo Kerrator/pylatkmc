@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -403,10 +404,10 @@ sys.stdout.write(out)
     env_b = {**os.environ, "PYTHONHASHSEED": "424242"}
 
     r1 = subprocess.run(
-        ["python3", "-c", snippet], env=env_a, capture_output=True, text=True, check=True
+        [sys.executable, "-c", snippet], env=env_a, capture_output=True, text=True, check=True
     )
     r2 = subprocess.run(
-        ["python3", "-c", snippet], env=env_b, capture_output=True, text=True, check=True
+        [sys.executable, "-c", snippet], env=env_b, capture_output=True, text=True, check=True
     )
 
     assert r1.stdout == r2.stdout, (
@@ -790,7 +791,7 @@ sys.stdout.write(compile_decision_tree(_gated_fixture(), "touchup_a"))
     root = str(Path(__file__).resolve().parents[2])
     outs = [
         subprocess.run(
-            ["python3", "-c", snippet, root],
+            [sys.executable, "-c", snippet, root],
             env={**os.environ, "PYTHONHASHSEED": seed},
             capture_output=True,
             text=True,
