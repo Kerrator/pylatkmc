@@ -16,6 +16,9 @@ Models (generated into tmp; models/ is never touched):
   * all_dirs: a synthetic catalogue, one unbucketed row per family, giving a
     hop in all 12 1NN and all 6 2NN directions with no vacancy-count gates, so
     enrolment depends only on geometry and the gate.
+  * unguarded: three hand-built Processes whose non-anchor action site has no
+    Condition (legal IR; translator.py never emits it), so a selected event can
+    resolve to the stub site. For apply_event's bounds in kmc.c.
 
 Slab: FCC(100), 6 x 6 sites per layer, 12 layers (0 = bottom), PBC in x/y and
 open in z, like tools/build_initial_config.py. Each test chooses which sites
@@ -40,7 +43,8 @@ from pathlib import Path
 import pytest
 
 from pylatkmc import load
-from pylatkmc.codegen import generate
+from pylatkmc.codegen import _build_proclist_c, _build_proclist_h, generate
+from pylatkmc.processes import Action, Condition, CoordOffset, Process
 from pylatkmc.rate_expression import KB_EV_PER_K
 
 REPO_ROOT = Path(__file__).resolve().parents[2]  # pylatkmc/
@@ -211,8 +215,46 @@ def _write_csv(model: str, path: Path) -> None:
         raise ValueError(model)
 
 
+def _unguarded_processes() -> list[Process]:
+    """Action sites without a Condition. Each `hop` vacates one, which at a
+    boundary makes HopOutcome.v_dest the stub site. `rev` fills one (v_origin =
+    stub) and vacates another; its MX Condition only makes the anchor unique."""
+    anchor, px, mx, up, down = (
+        CoordOffset(code=f"NC_{c}")
+        for c in ("ANCHOR", "NN1_PX", "NN1_MX", "NN1_UP_PP", "NN1_DOWN_PP")
+    )
+    vacant = Condition(coord=anchor, species="Vacant")
+    table = (
+        ("hop__nn1_up_pp__ni", (vacant,), anchor, up),
+        ("hop__nn1_down_pp__ni", (vacant,), anchor, down),
+        ("rev__nn1_up_pp__ni", (vacant, Condition(coord=mx, species="Ni")), up, px),
+    )
+    return [
+        Process(
+            name=name,
+            family_id="unguarded",
+            Ea_eV=0.1,
+            rate_constant=1.0,
+            conditions=conditions,
+            actions=(
+                Action(coord=filled, before="Vacant", after="Ni"),
+                Action(coord=vacated, before="Ni", after="Vacant"),
+            ),
+        )
+        for name, conditions, filled, vacated in table
+    ]
+
+
 def _generate(model: str, m: int, work: Path) -> Path:
     """Generate proclist.{c,h} for `model` at gate m into work/gen."""
+    if model == "unguarded":
+        assert m == 0
+        gen = work / "gen"
+        gen.mkdir()
+        procs, spec = _unguarded_processes(), load(NI_EXAMPLE)
+        (gen / "proclist.c").write_text(_build_proclist_c(procs, spec))
+        (gen / "proclist.h").write_text(_build_proclist_h(spec, procs))
+        return gen
     csv = work / "family.csv"
     _write_csv(model, csv)
     text = re.sub(
@@ -341,6 +383,7 @@ class _CState(ctypes.Structure):
         ("n_vac_max", I32),
         ("time_s", ctypes.c_double),
         ("step", ctypes.c_uint64),
+        ("unwrapped_xyz", VP),
     ]
 
 
@@ -842,3 +885,63 @@ def test_kmc_run_warns_once_for_removal_on_ungated_model(runtime, capfd) -> None
             loop.close()
         err = capfd.readouterr().err
         assert err.count(WARNING) == n_warnings, (m, every, err)
+
+
+# ---------------------------------------------------------------------------
+# kmc.c: apply_event bounds
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name, z, moved",
+    [
+        ("hop__nn1_up_pp__ni", TOP, None),
+        ("rev__nn1_up_pp__ni", TOP, None),
+        ("hop__nn1_up_pp__ni", TOP - 1, (1, 1, 1)),
+        ("hop__nn1_down_pp__ni", TOP, (1, 1, -1)),
+    ],
+    ids=["stub_dest", "stub_origin", "last_site_dest", "last_site_origin"],
+)
+def test_apply_event_never_indexes_the_stub_site(runtime, name, z, moved) -> None:
+    """A rejected apply still returns its HopOutcome, which may hold the stub
+    site n_sites. vac_idx_of and positions have no stub slot, so apply_event
+    must not index them with it; the last real site (n_sites - 1) must still
+    update the displacement.
+
+    Both arrays are swapped for copies one entry longer, with a plausible value
+    in the extra entry. An out-of-bounds read therefore stays in owned memory
+    and shows up as a displacement, instead of undefined behaviour or a crash."""
+    rt = runtime("unguarded", 0)
+    for p, nm in enumerate(rt.names):
+        rt.lib.avail_sites_set_rate(rt.as_, p, 1.0 if nm == name else 0.0)
+    n = SLAB.n
+    anchor = SLAB.at(NX - 1, NY - 1, z)
+    species = [SP_NI] * n
+    species[anchor] = SP_VACANT
+    if name.startswith("rev"):
+        # v_origin is only read when v_dest is a vacancy after the apply.
+        species[SLAB.nbr(anchor, "NC_NN1_PX")] = SP_VACANT
+    loop = _Loop(rt, species, seed=3)
+    st, lat = _CState.from_address(loop.st), _CLattice.from_address(rt.lat)
+    real_idx, real_pos = st.vac_idx_of, lat.positions
+    # The extra index names slot 0, which is always a live vacancy here.
+    idx = (I32 * (n + 1))(*(I32 * n).from_address(real_idx), 0)
+    pos = (ctypes.c_float * (3 * n + 3))(*SLAB.positions(), 1.0, 2.0, 3.0)
+    proc, site, dt = I32(), I32(), ctypes.c_double()
+    try:
+        st.vac_idx_of, lat.positions = ctypes.addressof(idx), ctypes.addressof(pos)
+        rc = rt.lib.kmc_step_once(
+            loop.ctx, ctypes.byref(proc), ctypes.byref(site), ctypes.byref(dt)
+        )
+        assert (rc, rt.names[proc.value], site.value) == (0, name, anchor)
+        got = list((ctypes.c_double * (3 * st.n_vac)).from_address(st.unwrapped_xyz))
+        if moved is None:
+            assert list(loop.species) == species  # the apply was rejected
+            assert got == [0.0] * len(got)
+        else:
+            assert list(loop.species) != species
+            want = [d * u for d, u in zip(moved, (NN_D / 2, NN_D / 2, LS))]
+            assert got == pytest.approx(want, abs=1e-5)
+    finally:
+        st.vac_idx_of, lat.positions = real_idx, real_pos
+        loop.close()

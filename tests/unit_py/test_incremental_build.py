@@ -52,8 +52,9 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #   892652a  the hop-gate line before the incremental package (SK_detached_
 #            removal's tip f1d7fcd plus the T10 warning fix): the package
 #            compiled out to exactly that program until Step 2.
-#   (this)   Step 2: failed replicas exit 1 (main.c, replica.c, kmc.c,
+#   c204b34  Step 2: failed replicas exit 1 (main.c, replica.c, kmc.c,
 #            config_reader.c).
+#   (this)   apply_event stays off the stub site (kmc.c).
 OFF_BASE: str | None = None
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 

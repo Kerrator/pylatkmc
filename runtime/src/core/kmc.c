@@ -104,7 +104,10 @@ static void apply_event(KmcContext *ctx, int32_t proc, int32_t site)
      * The OLD slot (where v_origin used to be) is now repurposed. To keep
      * MSD coherent, we copy the old displacement to the new slot before
      * adding the hop's delta. */
-    if (ho.v_origin >= 0 && ho.v_dest >= 0) {
+    /* A rejected apply still returns its sites, and either can be the stub
+     * n_sites, for which vac_idx_of and positions have no slot. */
+    if (ho.v_origin >= 0 && ho.v_origin < lat->n_sites &&
+        ho.v_dest >= 0 && ho.v_dest < lat->n_sites) {
         int32_t new_idx = st->vac_idx_of[ho.v_dest];
         if (new_idx >= 0 && new_idx < st->n_vac) {
             /* Compute Cartesian delta from v_origin to v_dest with PBC. */
