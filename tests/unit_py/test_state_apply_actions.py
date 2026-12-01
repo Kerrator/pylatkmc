@@ -48,6 +48,25 @@ def _have_cc() -> bool:
 
 @pytest.fixture(scope="module")
 def libstate(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
+    return _build_libstate(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def libstate_incremental(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
+    lib = _build_libstate(tmp_path_factory, incremental=True)
+    lib.changed_sites_get.restype = ctypes.c_int32
+    lib.changed_sites_get.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.POINTER(ctypes.c_int32)),
+    ]
+    lib.changed_sites_clear.restype = None
+    lib.changed_sites_clear.argtypes = [ctypes.c_void_p]
+    return lib
+
+
+def _build_libstate(
+    tmp_path_factory: pytest.TempPathFactory, incremental: bool = False
+) -> ctypes.CDLL:
     if not _have_cc():
         pytest.skip("cc not on PATH")
     if not STATE_ACTIONS_SRC.is_file():
@@ -58,6 +77,10 @@ def libstate(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     builddir = tmp_path_factory.mktemp("state_actions_lib")
     libname = "libstate_actions.dylib" if os.uname().sysname == "Darwin" else "libstate_actions.so"
     libpath = builddir / libname
+
+    extra = []
+    if incremental:
+        extra = ["-DPYLATKMC_INCREMENTAL", str(RUNTIME_CORE / "changed_sites.c")]
 
     cmd = [
         "cc",
@@ -73,6 +96,7 @@ def libstate(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
         str(RUNTIME_CORE),
         str(STATE_ACTIONS_SRC),
         str(HELPERS_SRC),
+        *extra,
         "-o",
         str(libpath),
     ]
@@ -173,6 +197,8 @@ class _State:
     #   double   *unwrapped_xyz;
     #   uint64_t  motif_counts[8];
     #   uint64_t  direction_counts[5];
+    #   uint64_t  n_dissolution;
+    #   ChangedSites *changed;   (PYLATKMC_INCREMENTAL builds only)
     #
     # We use a Structure to mirror this. uintptr_t for pointer fields keeps
     # the layout valid on both 32- and 64-bit ABIs (we run 64-bit, so void*).
@@ -191,6 +217,9 @@ class _State:
                 ("unwrapped_xyz", ctypes.c_void_p),
                 ("motif_counts", ctypes.c_uint64 * 8),
                 ("direction_counts", ctypes.c_uint64 * 5),
+                ("n_dissolution", ctypes.c_uint64),
+                # Read only from a -DPYLATKMC_INCREMENTAL library.
+                ("changed", ctypes.c_void_p),
             ]
 
         return _CState
@@ -216,6 +245,12 @@ class _State:
         v = self._view()
         ptr = ctypes.cast(v.vac_idx_of, ctypes.POINTER(ctypes.c_int32))
         return [int(ptr[s]) for s in range(self.n_sites)]
+
+
+def _changed(st: _State) -> list[int]:
+    out = ctypes.POINTER(ctypes.c_int32)()
+    n = st.lib.changed_sites_get(st._view().changed, ctypes.byref(out))
+    return sorted(out[i] for i in range(n))
 
 
 def _check_invariants(st: _State) -> None:
@@ -572,3 +607,35 @@ def test_repeated_hops_invariants(libstate: ctypes.CDLL) -> None:
             cur = nxt
         # After N hops we're somewhere on the chain with exactly 1 vacancy.
         assert st.n_vac == 1
+
+
+# ---------------------------------------------------------------------------
+# Changed-site set (PYLATKMC_INCREMENTAL builds)
+# ---------------------------------------------------------------------------
+
+
+def test_changed_set_hop_records_both_sites(libstate_incremental: ctypes.CDLL) -> None:
+    lib = libstate_incremental
+    species = [SP_VACANT, SP_NI, SP_NI, SP_NI]
+    with _State(lib, 4, 4, species, [0]) as st:
+        assert _changed(st) == []
+        assert _apply(lib, st, [(0, SP_VACANT, SP_NI), (1, SP_NI, SP_VACANT)]) == 0
+        assert _changed(st) == [0, 1]
+
+
+def test_changed_set_dedups_and_records_only_changes(libstate_incremental: ctypes.CDLL) -> None:
+    lib = libstate_incremental
+    with _State(lib, 4, 4, [SP_VACANT, SP_NI, SP_NI, SP_NI], [0]) as st:
+        # Rejected list: nothing changed, nothing recorded.
+        assert _apply(lib, st, [(1, SP_NI, SP_FE), (2, SP_FE, SP_NI)]) == EINVAL
+        assert _changed(st) == []
+        # A list entry that writes the species already there is not a change.
+        assert _apply(lib, st, [(1, SP_NI, SP_FE), (2, SP_NI, SP_NI)]) == 0
+        assert _changed(st) == [1]
+        assert _apply(lib, st, [(1, SP_FE, SP_VACANT)]) == 0
+        assert _changed(st) == [1]
+        lib.changed_sites_clear(st._view().changed)
+        assert _changed(st) == []
+        # A cleared site can be recorded again.
+        assert _apply(lib, st, [(1, SP_VACANT, SP_NI)]) == 0
+        assert _changed(st) == [1]

@@ -1,0 +1,40 @@
+# CONTROL (2026-11-18), not a Pub 3 campaign model. Au-Ag Variant A (n<=9) with E_b scaled to 0.3115 eV for 623 K; run at phi 2.9073.
+name    = "ctrl_auag623"
+lattice = "fcc"
+species = ["Vacant", "Ni", "Fe"]   # Ni = Au (noble), Fe = Ag (dissolves)
+
+[[shells]]
+name = "nn1"
+cutoff_mult = 1.05
+
+[[shells]]
+name = "nn2"
+cutoff_mult = 1.50
+
+[[key.axes]]
+name = "mover_species"
+kind = "enum"
+max  = 2
+skip_vacant = true
+
+[[key.axes]]
+name  = "n_vac_nn1"
+kind  = "count"
+shell = "nn1"
+match = "vac"
+max   = 8
+
+[rate_data]
+family_table    = "hop_table.csv"
+temperature_K   = 623.0
+k0_Hz           = 1.0e13
+prefactor_style = "constant"
+
+[dissolution]
+enabled          = true
+epsilon_table    = "epsilon_table.toml"
+nu_E_Hz          = 1.0e4
+default_phi_eV   = 0.0
+min_coordination = 1
+max_coordination = 9
+shell            = "1nn"

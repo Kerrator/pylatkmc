@@ -1,0 +1,365 @@
+"""Compile gate for the PYLATKMC_INCREMENTAL CMake option and its provenance.
+
+* Off (the default) the binary is sha256-identical to a build of the base
+  commit: PYLATKMC_SHA_BASE, or else main's last commit before the package.
+* On, the binary differs, summary.json and aggregate_summary.json end with
+  `rebuild_mode` and `build_hash`, and BUILD-MANIFEST.txt records the build.
+* An on-build with no hash and no git checkout fails at configure.
+
+Every build uses the committed B1 fixture proclist in a temporary tree. The
+runs are one step long: the first step is a full rebuild in both modes, so
+every output except the appended keys must match.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from ._incremental_helpers import (
+    B1,
+    FIXTURES,
+    REPO_ROOT,
+    TEST_HASH,
+    build,
+    configure,
+    install_model,
+    make_slab,
+    run_kmc,
+    skip_unless_launchable,
+    source_tree,
+)
+
+ON = "-DPYLATKMC_INCREMENTAL=ON"
+# main's last commit before the incremental package (parent of the PR 5 merge).
+BASE_BEFORE_PACKAGE = "f4a6218261f38edf2b48ad59b710d98bf7fcdff3"
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _git(*args: str, cwd: Path = REPO_ROOT) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+
+
+@pytest.fixture(scope="module")
+def tree(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return source_tree(tmp_path_factory.mktemp("incremental_src"))
+
+
+@pytest.fixture(scope="module")
+def off_binary(tree: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build(tree, tmp_path_factory.mktemp("build_off"))
+
+
+@pytest.fixture(scope="module")
+def on_binary(tree: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build(
+        tree, tmp_path_factory.mktemp("build_on"), ON, f"-DPYLATKMC_BUILD_HASH={TEST_HASH}"
+    )
+
+
+def _sha_base(repo: Path, explicit: str | None) -> str:
+    """The commit that the off-build must equal."""
+    if explicit:
+        inputs = ("--", "CMakeLists.txt", "runtime")
+        diff = _git("diff", "--quiet", explicit, "HEAD", *inputs, cwd=repo).returncode
+        if diff == 0:
+            pytest.fail(
+                f"PYLATKMC_SHA_BASE={explicit} has HEAD's build inputs, so the test would "
+                "compare a tree with itself: name the commit before the incremental package"
+            )
+        if diff != 1:
+            pytest.fail(f"PYLATKMC_SHA_BASE={explicit} is not a commit in this checkout")
+        cmake = _git("show", f"{explicit}:CMakeLists.txt", cwd=repo).stdout
+        has_source = _git("cat-file", "-e", f"{explicit}:runtime/src/core/incremental.c", cwd=repo)
+        if has_source.returncode == 0 or re.search(
+            r"^\s*(?i:option)\s*\(\s*PYLATKMC_INCREMENTAL\b", cmake, re.M
+        ):
+            pytest.fail(
+                f"PYLATKMC_SHA_BASE={explicit} already contains the incremental package: "
+                "name the commit before it"
+            )
+        return explicit
+    if _git("cat-file", "-e", f"{BASE_BEFORE_PACKAGE}^{{commit}}", cwd=repo).returncode != 0:
+        pytest.skip(f"no base: {BASE_BEFORE_PACKAGE} is not in this clone; set PYLATKMC_SHA_BASE")
+    return BASE_BEFORE_PACKAGE
+
+
+@pytest.fixture(scope="module")
+def base_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    if shutil.which("git") is None or _git("rev-parse", "--git-dir").returncode != 0:
+        pytest.skip("not a git checkout")
+    base = _sha_base(REPO_ROOT, os.environ.get("PYLATKMC_SHA_BASE"))
+    src = tmp_path_factory.mktemp("base_src")
+    archive = subprocess.run(
+        ["git", "archive", base, "CMakeLists.txt", "runtime"], cwd=REPO_ROOT, capture_output=True
+    )
+    assert archive.returncode == 0, archive.stderr
+    subprocess.run(["tar", "-xf", "-", "-C", str(src)], input=archive.stdout, check=True)
+    install_model(src)
+    return build(src, tmp_path_factory.mktemp("build_base"))
+
+
+def test_off_build_is_sha256_identical_to_base(off_binary: Path, base_binary: Path) -> None:
+    assert _sha256(off_binary) == _sha256(base_binary)
+
+
+def test_off_build_writes_no_provenance(off_binary: Path) -> None:
+    assert not (off_binary.parent / "BUILD-MANIFEST.txt").exists()
+
+
+def test_on_build_differs_and_writes_manifest(off_binary: Path, on_binary: Path) -> None:
+    assert _sha256(on_binary) != _sha256(off_binary)
+    manifest = (on_binary.parent / "BUILD-MANIFEST.txt").read_text().splitlines()
+    assert f"commit: {TEST_HASH}" in manifest
+    assert f"model: {B1}" in manifest
+    assert "PYLATKMC_INCREMENTAL: ON" in manifest
+    assert "CMAKE_BUILD_TYPE: Release" in manifest
+    assert "REQUIRE_GENERATED: ON" in manifest
+    assert f"binary_sha256: {_sha256(on_binary)}" in manifest
+    generated = FIXTURES / B1 / "generated"
+    for name in ("c", "h"):
+        sha = _sha256(generated / f"proclist.{name}")
+        assert f"proclist_{name}_sha256: {sha}" in manifest
+
+
+def test_summaries_differ_only_by_the_appended_keys(
+    off_binary: Path, on_binary: Path, tmp_path: Path
+) -> None:
+    slab = make_slab(tmp_path / "slab.kmcinit")
+    skip_unless_launchable(off_binary)
+    off_proc, off = run_kmc(off_binary, slab, tmp_path / "off", steps=1)
+    assert off_proc.returncode == 0, off_proc.stderr
+    on_proc, on = run_kmc(on_binary, slab, tmp_path / "on", steps=1)
+    assert on_proc.returncode == 0, on_proc.stderr
+
+    appended = f',\n  "rebuild_mode": "incremental",\n  "build_hash": "{TEST_HASH}"\n}}\n'
+    for name in ("replica_0000/summary.json", "aggregate_summary.json"):
+        plain = (off / name).read_text()
+        assert plain.endswith("\n}\n")
+        assert (on / name).read_text() == plain.removesuffix("\n}\n") + appended, name
+        assert json.loads((on / name).read_text())["rebuild_mode"] == "incremental"
+        assert "rebuild_mode" not in plain
+    for name in ("replica_0000/pykmc.out", "replica_0000/trajkmc.xyz"):
+        assert (on / name).read_bytes() == (off / name).read_bytes(), name
+
+
+def test_replay_order_build_reproduces_seeded_outputs(
+    tree: Path, off_binary: Path, tmp_path: Path
+) -> None:
+    option = "-DPYLATKMC_REPLAY_ORDER=ON"
+    refused = configure(tree, tmp_path / "invalid", option)
+    assert refused.returncode != 0 and "PYLATKMC_REPLAY_ORDER needs" in refused.stderr
+    out = tmp_path / "build"
+    ordered = build(tree, out, ON, option, f"-DPYLATKMC_BUILD_HASH={TEST_HASH}")
+    assert "PYLATKMC_REPLAY_ORDER: ON" in (out / "BUILD-MANIFEST.txt").read_text().splitlines()
+    skip_unless_launchable(off_binary)
+    slab = make_slab(tmp_path / "slab.kmcinit")
+    ref_proc, ref = run_kmc(off_binary, slab, tmp_path / "full", steps=150)
+    replay_proc, replay = run_kmc(ordered, slab, tmp_path / "replay", steps=150)
+    assert ref_proc.returncode == replay_proc.returncode == 0
+    summary = json.loads((replay / "replica_0000/summary.json").read_text())
+    assert (summary["n_steps"], summary["run_rc"]) == (150, 0)
+    for name in ("replica_0000/summary.json", "aggregate_summary.json"):
+        got = json.loads((replay / name).read_text())
+        assert got.pop("rebuild_mode") == "incremental_replay_order"
+        assert got.pop("build_hash") == TEST_HASH
+        assert got == json.loads((ref / name).read_text())
+    for name in ("replica_0000/pykmc.out", "replica_0000/trajkmc.xyz"):
+        assert (replay / name).read_bytes() == (ref / name).read_bytes()
+
+
+def test_on_build_without_hash_or_git_fails_at_configure(tree: Path, tmp_path: Path) -> None:
+    res = configure(tree, tmp_path / "build", ON)
+    assert res.returncode != 0
+    assert "PYLATKMC_BUILD_HASH" in res.stderr
+
+
+def test_build_hash_is_git_head_and_follows_edits(tmp_path: Path) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("git not on PATH")
+    src = source_tree(tmp_path / "src")
+    identity = ("-c", "user.name=test", "-c", "user.email=test@localhost")
+    no_hooks = ("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
+    for args in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "tree")):
+        res = _git(*identity, *no_hooks, *args, cwd=src)
+        assert res.returncode == 0, res.stderr
+    head = _git("rev-parse", "HEAD", cwd=src).stdout.strip()
+
+    out = tmp_path / "build"
+    build(src, out, ON)
+    assert f"commit: {head}\n" in (out / "BUILD-MANIFEST.txt").read_text()
+
+    # A build with no configure step in between must not keep a stale clean hash.
+    with (src / "runtime" / "src" / "main.c").open("a") as fh:
+        fh.write("/* edited */\n")
+    res = subprocess.run(["cmake", "--build", str(out)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    assert re.search(rf"^commit: {head}-dirty$", (out / "BUILD-MANIFEST.txt").read_text(), re.M)
+
+
+def test_untracked_source_is_dirty_whatever_git_shows(tmp_path: Path) -> None:
+    """status.showUntrackedFiles=no must not hide a file that the glob compiles."""
+    if shutil.which("git") is None:
+        pytest.skip("git not on PATH")
+    src = source_tree(tmp_path / "src")
+    identity = ("-c", "user.name=test", "-c", "user.email=test@localhost")
+    no_hooks = ("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
+    for args in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "tree")):
+        assert _git(*identity, *no_hooks, *args, cwd=src).returncode == 0
+    assert _git("config", "status.showUntrackedFiles", "no", cwd=src).returncode == 0
+    (src / "runtime" / "src" / "core" / "extra.c").write_text("typedef int extra_t;\n")
+    assert configure(src, tmp_path / "build", ON).returncode == 0
+    header = tmp_path / "build" / "incremental" / "pylatkmc_build_info.h"
+    assert '-dirty"' in header.read_text()
+
+
+def test_manifest_follows_an_option_change(tree: Path, tmp_path: Path) -> None:
+    out = tmp_path / "build"
+    on = (ON, f"-DPYLATKMC_BUILD_HASH={TEST_HASH}")
+    build(tree, out, *on)
+    binary = build(tree, out, *on, "-DREQUIRE_GENERATED=OFF", "-DPYLATKMC_ORACLE_EVERY=5")
+    manifest = (out / "BUILD-MANIFEST.txt").read_text()
+    assert "REQUIRE_GENERATED: OFF\n" in manifest
+    assert "PYLATKMC_ORACLE_EVERY: 5\n" in manifest
+    assert f"binary_sha256: {_sha256(binary)}\n" in manifest
+
+
+def test_manifest_records_flags_verbatim(tree: Path, tmp_path: Path) -> None:
+    flags = r"-DPYLATKMC_TEST_NOTE=a\\b"
+    out = tmp_path / "build"
+    build(tree, out, ON, f"-DPYLATKMC_BUILD_HASH={TEST_HASH}", f"-DCMAKE_C_FLAGS={flags}")
+    assert f"CMAKE_C_FLAGS: {flags}\n" in (out / "BUILD-MANIFEST.txt").read_text()
+
+
+def test_manifest_records_config_and_linker_flags_and_mpi(tree: Path, tmp_path: Path) -> None:
+    out = tmp_path / "build"
+    link = f"-L{tmp_path}"
+    build(
+        tree,
+        out,
+        ON,
+        f"-DPYLATKMC_BUILD_HASH={TEST_HASH}",
+        "-DCMAKE_C_FLAGS_RELEASE=-O1 -DNDEBUG",
+        f"-DCMAKE_EXE_LINKER_FLAGS={link}",
+    )
+    manifest = (out / "BUILD-MANIFEST.txt").read_text().splitlines()
+    assert "CMAKE_C_FLAGS_RELEASE: -O1 -DNDEBUG" in manifest
+    assert f"CMAKE_EXE_LINKER_FLAGS: {link}" in manifest
+    cache = (out / "CMakeCache.txt").read_text()
+    mpi = re.search(r"^MPI_C_COMPILER:\w+=(.*)$", cache, re.M).group(1)
+    assert mpi and f"MPI_C_COMPILER: {mpi}" in manifest
+
+
+def test_manifest_records_compiler_and_target_options(
+    tree: Path, on_binary: Path, tmp_path: Path
+) -> None:
+    def settings(binary: Path) -> dict[str, str]:
+        lines = (binary.parent / "BUILD-MANIFEST.txt").read_text().splitlines()
+        return dict(line.split(": ", 1) for line in lines)
+
+    default = settings(on_binary)
+    assert default["CMAKE_C_COMPILER_ID"]
+    assert default["CMAKE_C_COMPILER_VERSION"]
+    options = default["pylatkmc_lib COMPILE_OPTIONS"].split()
+    assert "-O3" in options and "-march=native" in options
+
+    overrides = (("CMAKE_INTERPROCEDURAL_OPTIMIZATION", "ON"), ("MPI_C_COMPILE_OPTIONS", "-O0"))
+    for key, value in overrides:
+        binary = build(
+            tree, tmp_path / key, ON, f"-DPYLATKMC_BUILD_HASH={TEST_HASH}", f"-D{key}={value}"
+        )
+        assert settings(binary)[key] == value
+        assert default[key] != value
+
+
+def test_manifest_follows_a_cadence_change_alone(tree: Path, tmp_path: Path) -> None:
+    out = tmp_path / "build"
+    on = (ON, f"-DPYLATKMC_BUILD_HASH={TEST_HASH}")
+    build(tree, out, *on)
+    assert "PYLATKMC_ORACLE_EVERY: 1\n" in (out / "BUILD-MANIFEST.txt").read_text()
+    build(tree, out, *on, "-DPYLATKMC_ORACLE_EVERY=5")
+    assert "PYLATKMC_ORACLE_EVERY: 5\n" in (out / "BUILD-MANIFEST.txt").read_text()
+
+
+def test_export_nested_in_another_checkout_does_not_take_its_head(tmp_path: Path) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("git not on PATH")
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    (outer / "README").write_text("some other checkout\n")
+    identity = ("-c", "user.name=test", "-c", "user.email=test@localhost")
+    no_hooks = ("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
+    for args in (("init", "-q"), ("add", "README"), ("commit", "-q", "-m", "other")):
+        assert _git(*identity, *no_hooks, *args, cwd=outer).returncode == 0
+    res = configure(source_tree(outer / "export"), tmp_path / "build", ON)
+    assert res.returncode != 0
+    assert "PYLATKMC_BUILD_HASH" in res.stderr
+
+
+def test_explicit_base_with_heads_build_inputs_is_refused(tmp_path: Path) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("git not on PATH")
+    repo = tmp_path / "repo"
+    (repo / "runtime").mkdir(parents=True)
+    identity = ("-c", "user.name=test", "-c", "user.email=test@localhost")
+    no_hooks = ("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
+
+    def commit(name: str, text: str) -> str:
+        (repo / name).write_text(text)
+        for args in (("add", "-A"), ("commit", "-q", "-m", name)):
+            assert _git(*identity, *no_hooks, *args, cwd=repo).returncode == 0
+        return _git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+
+    assert _git("init", "-q", cwd=repo).returncode == 0
+    before = commit("CMakeLists.txt", "# one\n")
+    inputs_changed = commit("runtime/main.c", "/* two */\n")
+    head = commit("NOTES", "no build input changes here\n")
+
+    assert _sha_base(repo, before) == before
+    for vacuous in (head, "HEAD", inputs_changed):  # each has HEAD's build inputs
+        with pytest.raises(pytest.fail.Exception, match="PYLATKMC_SHA_BASE"):
+            _sha_base(repo, vacuous)
+    with pytest.raises(pytest.fail.Exception, match="PYLATKMC_SHA_BASE"):
+        _sha_base(repo, "no-such-commit")
+
+
+def test_explicit_base_containing_incremental_package_is_refused(tmp_path: Path) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("git not on PATH")
+    repo = tmp_path / "repo"
+    core = repo / "runtime" / "src" / "core"
+    core.mkdir(parents=True)
+    identity = ("-c", "user.name=test", "-c", "user.email=test@localhost")
+    no_hooks = ("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
+
+    def commit(message: str) -> str:
+        assert _git("add", "-A", cwd=repo).returncode == 0
+        assert _git(*identity, *no_hooks, "commit", "-qm", message, cwd=repo).returncode == 0
+        return _git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+
+    assert _git("init", "-q", cwd=repo).returncode == 0
+    cmake = repo / "CMakeLists.txt"
+    cmake.write_text("# before the package\n")
+    before = commit("before")
+    cmake.write_text('option(PYLATKMC_INCREMENTAL "Incremental rebuild" OFF)\n')
+    option_only = commit("option only")
+    cmake.write_text("# no incremental option\n")
+    (core / "incremental.c").write_text("/* incremental implementation */\n")
+    source_only = commit("source only")
+    (core / "main.c").write_text("/* later build change */\n")
+    commit("change the build inputs again")
+
+    assert _sha_base(repo, before) == before
+    for base in (option_only, source_only):
+        with pytest.raises(pytest.fail.Exception, match=f"PYLATKMC_SHA_BASE={base}"):
+            _sha_base(repo, base)
