@@ -176,6 +176,12 @@ State *pylatkmc_test_make_state(int32_t n_sites,
     if (species_init) {
         memcpy(st->species, species_init, (size_t)n_sites * sizeof *st->species);
     }
+#ifdef PYLATKMC_INCREMENTAL
+    if (changed_sites_alloc(&st->changed, n_sites) != 0) {
+        pylatkmc_test_free_state(st);
+        return NULL;
+    }
+#endif
     /* Sentinel byte at the stub slot, matching state_alloc's contract. */
     st->species[n_sites] = (uint8_t)255;
 
@@ -200,6 +206,9 @@ void pylatkmc_test_free_state(State *st)
     free(st->vac_idx_of);
     free(st->vac_list);
     free(st->unwrapped_xyz);
+#ifdef PYLATKMC_INCREMENTAL
+    changed_sites_free(st->changed);
+#endif
     free(st);
 }
 
