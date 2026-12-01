@@ -19,6 +19,7 @@ typedef struct {
     double   max_time_s;        /* 0 means no cap */
     uint64_t sample_every;      /* emit trajectory + step-log every N steps */
     uint64_t summary_every;     /* flush summary.json every N steps (0 = end only) */
+    uint64_t detached_removal_every; /* remove detached atoms every N steps (0 = off) */
 
     const char *out_dir;
     const char *traj_path;
@@ -48,6 +49,12 @@ typedef struct {
     const KmcRunConfig *cfg;
     double            temperature_K;
     double            overpotential_phi_eV;  /* electrochemical overpotential Phi (eV); 0 = thermal */
+
+    /* Scratch for state_remove_detached, [n_sites] each. Allocated by the
+     * caller only when cfg->detached_removal_every > 0; NULL otherwise. */
+    int32_t          *detach_queue;
+    uint8_t          *detach_seen;
+
 #ifdef PYLATKMC_INCREMENTAL
     /* Initially NULL. Created on the first step and released by its caller. */
     Incremental      *inc;
@@ -80,7 +87,12 @@ int kmc_step_once(KmcContext *ctx,
                   int32_t *out_proc, int32_t *out_site, double *out_dt);
 
 /* Run until max_steps or max_time_s; emits trajectory + step log as
- * configured. */
+ * configured. If cfg->detached_removal_every = K > 0, after every step whose
+ * number is a multiple of K (and before that step's sample output) atoms not
+ * connected to the bottom layer are removed (state_remove_detached); a
+ * negative return from it aborts the run with that code. With K > 0 and no
+ * PYLATKMC_HOP_MIN_FINAL_COORDINATION in proclist.h (an ungated model), one
+ * warning is printed on stderr at the start of the run. */
 int kmc_run(KmcContext *ctx);
 
 #endif /* LATKMC_KMC_H */

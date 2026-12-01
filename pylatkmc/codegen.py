@@ -44,10 +44,11 @@ from pylatkmc.decision_tree import (
     emit_rate_table,
 )
 from pylatkmc.dissolution_rate import DissolutionParams, load_params
-from pylatkmc.processes import Process
+from pylatkmc.processes import ANCHOR_COORD, OCCUPIED, Process
 from pylatkmc.rate_expression import KB_EV_PER_K
 from pylatkmc.spec import DissolutionSpec, ModelSpec
 from pylatkmc.translator import (
+    landing_gate_threshold,
     load_family_rate_table,
     translate_all,
     translate_dissolution_family,
@@ -181,7 +182,7 @@ _PROCLIST_H_TEMPLATE = """\
  * by the Python codegen and this C runtime, so the two cannot drift. */
 #define PYLATKMC_KB_EV_PER_K {kb_ev_per_k:.10e}
 
-/* Number of Processes in this model. Defined by the generated enum
+{hop_gate_block}/* Number of Processes in this model. Defined by the generated enum
  * in proclist.c; exposed here as a const for sizeof / loop bounds. */
 extern const int32_t pylatkmc_n_procs;
 
@@ -278,8 +279,61 @@ const ApplyFn   *const pylatkmc_apply_table = NULL;
     return preamble + body + public_glue
 
 
-def _build_proclist_h(spec: ModelSpec) -> str:
-    return _PROCLIST_H_TEMPLATE.format(spec_name=spec.name, kb_ev_per_k=KB_EV_PER_K)
+_HOP_GATE_BLOCK = """\
+/* Hop landing-site gate. GENERATED because every hop Process in proclist.c
+ * carries it: a hop fires only if its mover keeps >= this many occupied 1NN
+ * at the landing site, excluding its own origin. Absent = ungated model
+ * (atoms can hop to unsupported sites). */
+#define PYLATKMC_HOP_MIN_FINAL_COORDINATION {m}
+
+"""
+
+
+def _hop_min_final_coordination(processes: list[Process]) -> int:
+    """The landing-site gate m that the EMITTED Processes actually enforce.
+
+    A hop is a Process that fills the vacant anchor from exactly one other
+    coord (its origin). Its enforced m is its largest ``ANCHOR 1nn Occupied >=``
+    count minus the origin's own contribution (1 for a 1NN origin, 0 for 2NN).
+    Returns the minimum over all hops, or 0 if there are no hops or any hop is
+    ungated: the guarantee holds only if EVERY hop carries the gate. Derived
+    from the Processes, not the spec, so a generator that forgets to pass
+    ``min_final_coordination`` is detectable from proclist.h.
+    """
+    enforced: list[int] = []
+    for p in processes:
+        fills_anchor = any(a.coord == ANCHOR_COORD and a.before == "Vacant" for a in p.actions)
+        origins = [
+            a.coord
+            for a in p.actions
+            if a.coord != ANCHOR_COORD and a.before != "Vacant" and a.after == "Vacant"
+        ]
+        if not (fills_anchor and len(origins) == 1):
+            continue  # not a hop (e.g. dissolution)
+        gates = [
+            sc.count
+            for sc in p.shell_conditions
+            if sc.op == "ge"
+            and sc.species == OCCUPIED
+            and sc.shell == "1nn"
+            and sc.coord == ANCHOR_COORD
+        ]
+        if not gates:
+            return 0
+        enforced.append(max(gates) - landing_gate_threshold(origins[0], 0))
+    return max(0, min(enforced)) if enforced else 0
+
+
+def _build_proclist_h(spec: ModelSpec, processes: list[Process] | None = None) -> str:
+    """Render proclist.h. `processes` (the list emitted into proclist.c) decides
+    whether `PYLATKMC_HOP_MIN_FINAL_COORDINATION` is defined; omitted (as in
+    older out-of-repo generators) means no macro, i.e. an ungated model."""
+    m = _hop_min_final_coordination(processes) if processes else 0
+    return _PROCLIST_H_TEMPLATE.format(
+        spec_name=spec.name,
+        kb_ev_per_k=KB_EV_PER_K,
+        hop_gate_block=_HOP_GATE_BLOCK.format(m=m) if m > 0 else "",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -373,6 +427,7 @@ def generate(spec: ModelSpec, out_dir: str | Path, spec_path: Path | None = None
     family_csv = _resolve_family_csv(spec, spec_path)
 
     rows = load_family_rate_table(family_csv)
+    m = spec.rate_data.hop_min_final_coordination
     processes = translate_all(
         rows,
         k0_Hz=spec.rate_data.k0_Hz,
@@ -382,7 +437,14 @@ def generate(spec: ModelSpec, out_dir: str | Path, spec_path: Path | None = None
         on_gated_family=lambda f, nb, ne: print(
             f"pylatkmc-gen: skipping gated family {f!r} ({nb} buckets, {ne} catalogue events)"
         ),
+        min_final_coordination=m,
     )
+    if m > 0:
+        print(
+            f"pylatkmc-gen: hop landing-site gate ON: rate_data.hop_min_final_coordination = {m} "
+            f"({len(processes)} hop Processes gated; proclist.h defines "
+            f"PYLATKMC_HOP_MIN_FINAL_COORDINATION {_hop_min_final_coordination(processes)})"
+        )
 
     # Append the analytical electrochemical dissolution family (if enabled).
     if spec.dissolution is not None and spec.dissolution.enabled:
@@ -397,7 +459,7 @@ def generate(spec: ModelSpec, out_dir: str | Path, spec_path: Path | None = None
     proclist_c_path.write_text(proclist_c)
     written.append(proclist_c_path)
 
-    proclist_h = _build_proclist_h(spec)
+    proclist_h = _build_proclist_h(spec, processes)
     proclist_h_path = out / "proclist.h"
     proclist_h_path.write_text(proclist_h)
     written.append(proclist_h_path)

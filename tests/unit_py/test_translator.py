@@ -525,3 +525,134 @@ def test_emit_simple_2action_hop_no_shell_gates_when_disabled() -> None:
         emit_shell_gates=False,
     )
     assert p.shell_conditions == ()
+
+
+# ===========================================================================
+# min_final_coordination: the hop landing-site (supported-destination) gate
+# ===========================================================================
+
+
+from pathlib import Path  # noqa: E402
+
+from pylatkmc.processes import OCCUPIED, ShellCondition  # noqa: E402
+from pylatkmc.translator import (  # noqa: E402
+    _FAMILY_DIRECTIONS,
+    INTERLAYER_1NN_DIRS_DOWN,
+    INTERLAYER_1NN_DIRS_UP,
+    SURFACE_2NN_DIRS,
+)
+
+NI_EXAMPLE_CSV = (
+    Path(__file__).resolve().parents[2]
+    / "models"
+    / "ni_example"
+    / "data"
+    / "rate_lookup_table_family.csv"
+)
+
+# Every module-level direction table, with the expected pre-hop occupied-1NN
+# offset: +1 for 1NN directions (the mover is one of the anchor's 1NN and is
+# counted), 0 for 2NN directions (the mover is not an anchor 1NN).
+DIRECTION_TABLES = {
+    "SURFACE_1NN_INPLANE_DIRS": (SURFACE_1NN_INPLANE_DIRS, 1),
+    "BULK_1NN_DIRS": (BULK_1NN_DIRS, 1),
+    "INTERLAYER_1NN_DIRS_UP": (INTERLAYER_1NN_DIRS_UP, 1),
+    "INTERLAYER_1NN_DIRS_DOWN": (INTERLAYER_1NN_DIRS_DOWN, 1),
+    "SURFACE_2NN_DIRS": (SURFACE_2NN_DIRS, 0),
+    "BULK_2NN_DIRS": (BULK_2NN_DIRS, 0),
+}
+
+
+def _gate(p: Process) -> list[ShellCondition]:
+    return [sc for sc in p.shell_conditions if sc.op == "ge"]
+
+
+def test_min_final_coordination_zero_equals_default_on_vendored_table() -> None:
+    """m=0 (and the default) is exactly today's translation: equal Process
+    lists, no ge condition anywhere."""
+    rows = load_family_rate_table(NI_EXAMPLE_CSV)
+    today = translate_all(rows, style="htst")
+    explicit0 = translate_all(rows, style="htst", min_final_coordination=0)
+    assert today == explicit0
+    assert len(today) > 0
+    assert not any(sc.op == "ge" for p in today for sc in p.shell_conditions)
+
+
+@pytest.mark.parametrize("table_name", sorted(DIRECTION_TABLES))
+@pytest.mark.parametrize("m", [1, 3])
+def test_min_final_coordination_adds_one_anchor_gate_per_hop(table_name: str, m: int) -> None:
+    dirs, own = DIRECTION_TABLES[table_name]
+    rows = [_row("fam", "nv1=2_nv2=1", 100, 0.6)]
+    base = translate_simple_hop_family(rows, "fam", dirs, "Ni", 1.0e13, 500.0)
+    gated = translate_simple_hop_family(
+        rows, "fam", dirs, "Ni", 1.0e13, 500.0, min_final_coordination=m
+    )
+    assert len(gated) == len(base) == len(dirs)
+    for b, g in zip(base, gated, strict=True):
+        expected = ShellCondition(
+            coord=ANCHOR, shell="1nn", species=OCCUPIED, count=m + own, op="ge"
+        )
+        # Exactly one extra condition, appended; everything else unchanged.
+        assert g.shell_conditions == b.shell_conditions + (expected,)
+        assert g.model_copy(update={"shell_conditions": b.shell_conditions}) == b
+
+
+@pytest.mark.parametrize("family_id", sorted(_FAMILY_DIRECTIONS))
+def test_translate_all_gates_every_family_hop(family_id: str) -> None:
+    """Through translate_all's dispatch table: every hop of every family gets
+    one gate, threshold m+1 for 1NN directions and m for 2NN ones."""
+    rows = [_row(family_id, "nv1=1", 10, 0.7)]
+    out = translate_all(rows, min_final_coordination=1)
+    assert len(out) == len(_FAMILY_DIRECTIONS[family_id])
+    for p in out:
+        mover = p.actions[1].coord.code
+        assert len(_gate(p)) == 1
+        assert _gate(p)[0].count == (2 if mover.startswith("NC_NN1_") else 1)
+
+
+def test_min_final_coordination_on_vendored_table_gates_every_hop() -> None:
+    rows = load_family_rate_table(NI_EXAMPLE_CSV)
+    out = translate_all(rows, style="htst", min_final_coordination=1)
+    assert len(out) == len(translate_all(rows, style="htst"))
+    thresholds = [g.count for p in out for g in _gate(p)]
+    assert len(thresholds) == len(out)  # exactly one gate per hop
+    nn2 = {d.code for d in SURFACE_2NN_DIRS + BULK_2NN_DIRS}
+    for p in out:
+        assert _gate(p)[0].count == (1 if p.actions[1].coord.code in nn2 else 2)
+    assert set(thresholds) == {1, 2}  # both 1NN and 2NN hops are present
+
+
+def test_unknown_bucket_axis_raises_when_gated() -> None:
+    """With the gate on, an unknown bucket axis must not be silently dropped."""
+    rows = [_row("fam", "nv1=2_nfe1=3", 100, 0.6)]
+    # m=0: today's behaviour, the unknown axis is dropped.
+    out = translate_simple_hop_family(rows, "fam", SURFACE_1NN_INPLANE_DIRS, "Ni", 1e13, 500.0)
+    assert all(len(p.shell_conditions) == 1 for p in out)
+    with pytest.raises(ValueError, match="nfe1"):
+        translate_simple_hop_family(
+            rows, "fam", SURFACE_1NN_INPLANE_DIRS, "Ni", 1e13, 500.0, min_final_coordination=1
+        )
+
+
+def test_layer_axis_still_skipped_when_gated() -> None:
+    """`li` is a KNOWN (layer) axis that v0.3 skips; it does not raise."""
+    rows = [_row("fam", "li=0_nv1=4", 30, 1.1)]
+    out = translate_simple_hop_family(
+        rows, "fam", INTERLAYER_1NN_DIRS_DOWN, "Ni", 1e13, 500.0, min_final_coordination=1
+    )
+    assert all(len(p.shell_conditions) == 2 for p in out)  # nv1 + gate
+
+
+@pytest.mark.parametrize("bad", [-1, 12])
+def test_min_final_coordination_out_of_range_raises(bad: int) -> None:
+    rows = [_row("surface_1NN_inplane", "nv1=1", 10, 0.7)]
+    with pytest.raises(ValueError, match="min_final_coordination"):
+        translate_all(rows, min_final_coordination=bad)
+    with pytest.raises(ValueError, match="min_final_coordination"):
+        translate_all([], min_final_coordination=bad)
+
+
+def test_min_final_coordination_eleven_is_allowed() -> None:
+    rows = [_row("surface_1NN_inplane", "nv1=1", 10, 0.7)]
+    out = translate_all(rows, min_final_coordination=11)
+    assert {_gate(p)[0].count for p in out} == {12}

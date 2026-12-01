@@ -33,6 +33,10 @@ typedef struct {
     double   dissolution_prefactor_Hz; /* optional nu_E override (Hz); 0 = use the baked value. */
     uint64_t max_dissolution_events; /* extra vacancy-list capacity to budget for dissolution events
                                       * (each dissolution is +1 vacancy). 0 = default slack only. */
+    uint64_t detached_removal_every; /* every K steps, remove atoms not 1NN-connected to the bottom
+                                      * layer (detach.h). 0 = off (default). When on, the vacancy
+                                      * list is sized to n_sites, so max_dissolution_events no
+                                      * longer caps dissolution. */
 
     /* [validation] */
     char     rng_replay_path[512];   /* optional; empty if unused */

@@ -62,6 +62,7 @@ from pathlib import Path
 from .dissolution_rate import DissolutionParams, dissolution_rate, e_bare
 from .processes import (
     ANCHOR_COORD,
+    OCCUPIED,
     Action,
     Condition,
     CoordOffset,
@@ -286,6 +287,52 @@ INTERLAYER_1NN_DIRS_DOWN: tuple[CoordOffset, ...] = (
 
 
 # ---------------------------------------------------------------------------
+# Hop landing-site gate (min_final_coordination)
+# ---------------------------------------------------------------------------
+#
+# A hop moves the mover from `direction` into the vacant ANCHOR. With
+# min_final_coordination = m > 0 a hop may fire only if the mover keeps >= m
+# occupied 1NN at the anchor AFTER the hop, not counting its own (vacated)
+# origin. On the pre-hop state that is a lower bound on the anchor's occupied
+# 1NN count: >= m+1 for 1NN-direction hops (the mover is itself one of the
+# anchor's 1NN and is counted) and >= m for 2NN-direction hops (it is not).
+# Directions are classified from the tables above, not from code-name
+# prefixes: every 1NN table is a subset of BULK_1NN_DIRS, and the 2NN tables
+# are SURFACE_2NN_DIRS and BULK_2NN_DIRS.
+
+_NN1_HOP_CODES: frozenset[str] = frozenset(d.code for d in BULK_1NN_DIRS)
+_NN2_HOP_CODES: frozenset[str] = frozenset(d.code for d in SURFACE_2NN_DIRS + BULK_2NN_DIRS)
+
+# FCC has 12 1NN; a 1NN hop needs m+1 <= 12 of them occupied.
+MAX_MIN_FINAL_COORDINATION = 11
+
+
+def _check_min_final_coordination(m: int) -> None:
+    if isinstance(m, bool) or not isinstance(m, int) or not 0 <= m <= MAX_MIN_FINAL_COORDINATION:
+        raise ValueError(
+            f"min_final_coordination must be an int in [0, {MAX_MIN_FINAL_COORDINATION}]; got {m!r}"
+        )
+
+
+def landing_gate_threshold(direction: CoordOffset, min_final_coordination: int) -> int:
+    """Pre-hop occupied-1NN count the anchor needs so that a mover hopping in
+    from `direction` keeps >= `min_final_coordination` occupied 1NN, excluding
+    its own origin: m+1 for a 1NN direction, m for a 2NN direction.
+
+    ``landing_gate_threshold(d, 0)`` is therefore the origin's own
+    contribution (1 or 0). Raises ValueError for a direction in neither the
+    1NN nor the 2NN tables.
+    """
+    if direction.code in _NN1_HOP_CODES:
+        return min_final_coordination + 1
+    if direction.code in _NN2_HOP_CODES:
+        return min_final_coordination
+    raise ValueError(
+        f"cannot classify hop direction {direction.code} as 1NN or 2NN for the landing-site gate"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Process emission helpers
 # ---------------------------------------------------------------------------
 
@@ -315,6 +362,7 @@ def _direction_label(d: CoordOffset) -> str:
 def _shell_conditions_from_bucket_key(
     bucket_id: str,
     mover_coord: CoordOffset,
+    strict: bool = False,
 ) -> tuple:
     """Decode `nv1=k_nv2=m` → (ShellCondition(1nn,Vacant,k),
     ShellCondition(2nn,Vacant,m)).
@@ -332,7 +380,8 @@ def _shell_conditions_from_bucket_key(
     - `li`  → ignored in v0.3 (layer-index bucket; needs site_class
               gating, scheduled for v0.4)
     - other → silently dropped (reported via translator warnings if you
-              want to plumb a callback later)
+              want to plumb a callback later), unless `strict` (set when the
+              landing-site gate is on), in which case it raises ValueError
 
     Returns an empty tuple for unparseable bucket keys (e.g. "*",
     "(empty)"), in which case the Process is emitted *without* shell
@@ -371,7 +420,14 @@ def _shell_conditions_from_bucket_key(
             continue
         else:
             # Unknown axis (e.g. n_Fe_1nn — could be supported via
-            # Bystander in v0.4). Skip silently for forward-compat.
+            # Bystander in v0.4). Skip silently for forward-compat, unless
+            # strict (landing-site gate on): then refuse to drop it.
+            if strict:
+                raise ValueError(
+                    f"bucket {bucket_id!r}: unknown bucket axis {axis!r} would be "
+                    f"silently dropped; with min_final_coordination > 0 every "
+                    f"bucket axis must be understood (known: nv1, nv2, li)"
+                )
             continue
     return tuple(out)
 
@@ -385,6 +441,7 @@ def _emit_simple_2action_hop(
     rate_Hz: float,
     prefactor_Hz: float | None = None,
     emit_shell_gates: bool = True,
+    min_final_coordination: int = 0,
 ) -> Process:
     """A single-atom 1NN/2NN hop: vacancy at anchor + mover at direction →
     swap. Two Conditions, two Actions, plus optional ShellConditions
@@ -393,12 +450,31 @@ def _emit_simple_2action_hop(
     `emit_shell_gates`: when True (default), the Process gets a
     ShellCondition per nv1/nv2 axis in the bucket key, gating its
     firing to configurations that match the bucket's discovery
-    context. Pass False to recover v0.2 behaviour (no gating)."""
+    context. Pass False to recover v0.2 behaviour (no gating).
+
+    `min_final_coordination` (m, 0..11, default 0 = off): when m > 0 the
+    Process also gets the landing-site gate, one ShellCondition
+    ``ANCHOR 1nn Occupied >= landing_gate_threshold(direction, m)`` (m+1 for
+    1NN directions, m for 2NN), appended after the bucket gates; and an
+    unknown bucket axis raises instead of being dropped."""
+    _check_min_final_coordination(min_final_coordination)
     shell_conds: tuple = (
-        _shell_conditions_from_bucket_key(bucket_id, mover_coord=direction)
+        _shell_conditions_from_bucket_key(
+            bucket_id, mover_coord=direction, strict=min_final_coordination > 0
+        )
         if emit_shell_gates
         else ()
     )
+    if min_final_coordination > 0:
+        shell_conds = shell_conds + (
+            ShellCondition(
+                coord=ANCHOR,
+                shell="1nn",
+                species=OCCUPIED,
+                count=landing_gate_threshold(direction, min_final_coordination),
+                op="ge",
+            ),
+        )
     return Process(
         name=_safe_name(family_id, bucket_id, _direction_label(direction), mover_species),
         family_id=family_id,
@@ -431,6 +507,7 @@ def translate_simple_hop_family(
     T_K: float,
     on_scatter_warn: Callable[[str], None] | None = None,
     style: str = "constant",
+    min_final_coordination: int = 0,
 ) -> list[Process]:
     """Translate any "single-atom hop" family (surface/subsurface/bulk
     1NN/2NN inplane, interlayer hops, etc.) into Processes.
@@ -439,7 +516,11 @@ def translate_simple_hop_family(
     Arrhenius rate at the spec's T. When ``style == "htst"`` and the family
     carries a per-family Vineyard ``nu0_Hz``, that prefactor replaces the global
     ``k0_Hz``; otherwise the global ``k0_Hz`` is used (the fallback).
+
+    ``min_final_coordination`` (default 0 = off) adds the hop landing-site
+    gate to every Process; see `_emit_simple_2action_hop`.
     """
+    _check_min_final_coordination(min_final_coordination)
     family_rows = [r for r in rows if r.family_id == family_id]
     out: list[Process] = []
     for r in family_rows:
@@ -459,6 +540,7 @@ def translate_simple_hop_family(
                     Ea_eV=r.Ea_mean_eV,
                     rate_Hz=rate,
                     prefactor_Hz=k0_eff,
+                    min_final_coordination=min_final_coordination,
                 )
             )
     return out
@@ -740,6 +822,7 @@ def translate_all(
     adatom_reverse_ea_floor_eV: float | None = ADATOM_REVERSE_EA_FLOOR_EV,
     bucket_exclusions: set[tuple[str, str]] | None = None,
     on_gated_family: Callable[[str, int, int], None] | None = None,
+    min_final_coordination: int = 0,
 ) -> list[Process]:
     """Translate every supported family in the catalogue into Processes.
 
@@ -762,8 +845,14 @@ def translate_all(
     events that can't fire in a lattice with no above-surface
     positions. Pass None to include all buckets.
 
+    `min_final_coordination` (m, 0..11, default 0 = off): the hop
+    landing-site gate. When m > 0 every hop Process may fire only if its
+    mover keeps >= m occupied 1NN at the landing site, excluding its own
+    origin (see `_emit_simple_2action_hop`). m = 0 output is unchanged.
+
     Returns a deduplicated, name-unique list[Process].
     """
+    _check_min_final_coordination(min_final_coordination)
     out: list[Process] = []
 
     families_in_catalogue = {r.family_id for r in rows}
@@ -805,6 +894,7 @@ def translate_all(
                 T_K=T_K,
                 on_scatter_warn=on_scatter_warn,
                 style=style,
+                min_final_coordination=min_final_coordination,
             )
         )
 
@@ -832,6 +922,8 @@ __all__ = (
     "INTERLAYER_1NN_DIRS_UP",
     "INTERLAYER_1NN_DIRS_DOWN",
     "ANCHOR",
+    "MAX_MIN_FINAL_COORDINATION",
+    "landing_gate_threshold",
     "translate_simple_hop_family",
     "translate_surface_1NN_inplane",
     "translate_dissolution_family",

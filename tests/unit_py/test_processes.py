@@ -453,3 +453,89 @@ def test_process_with_shell_conditions_serialises() -> None:
     assert p == p2
     assert p2.shell_conditions[0].count == 1
     assert p2.shell_conditions[0].shell == "2nn"
+
+
+# ===========================================================================
+# ShellCondition op="ge" + the reserved "Occupied" pseudo-species
+# (supported-destination hop gate; .scratch/detached-removal/issues/07)
+# ===========================================================================
+
+
+from pylatkmc.processes import OCCUPIED  # noqa: E402
+
+
+def test_shell_condition_op_defaults_to_eq() -> None:
+    """Existing ShellConditions (no `op`) are exact-count gates and compare
+    equal to an explicit op="eq" one, so every pre-existing Process is
+    unchanged by the new field."""
+    sc = ShellCondition(coord=CoordOffset(code="NC_NN1_PX"), shell="1nn", species="Vacant", count=4)
+    assert sc.op == "eq"
+    explicit = ShellCondition(
+        coord=CoordOffset(code="NC_NN1_PX"), shell="1nn", species="Vacant", count=4, op="eq"
+    )
+    assert sc == explicit
+    assert hash(sc) == hash(explicit)
+
+
+def test_existing_process_serialises_unchanged() -> None:
+    """op="eq" is omitted from the serialised form: the JSON of an existing
+    Process is byte-for-byte what it was before `op` existed."""
+    sc = ShellCondition(coord=CoordOffset(code="NC_NN1_PX"), shell="2nn", species="Vacant", count=1)
+    assert sc.model_dump_json() == (
+        '{"coord":{"code":"NC_NN1_PX"},"shell":"2nn","species":"Vacant","count":1}'
+    )
+    p = Process(
+        name="hop_with_sc",
+        family_id="x",
+        Ea_eV=0.5,
+        rate_constant=1.0,
+        conditions=(Condition(coord=ANCHOR_COORD, species="Vacant"),),
+        actions=(Action(coord=ANCHOR_COORD, before="Vacant", after="Ni"),),
+        shell_conditions=(sc,),
+    )
+    dumped = p.model_dump()
+    assert dumped["shell_conditions"] == (
+        {"coord": {"code": "NC_NN1_PX"}, "shell": "2nn", "species": "Vacant", "count": 1},
+    )
+    assert '"op"' not in p.model_dump_json()
+    assert Process.model_validate_json(p.model_dump_json()) == p
+
+
+def test_shell_condition_ge_occupied_at_anchor() -> None:
+    """The landing-site gate: >= count occupied 1NN around the anchor."""
+    sc = ShellCondition(coord=ANCHOR_COORD, shell="1nn", species=OCCUPIED, count=2, op="ge")
+    assert OCCUPIED == "Occupied"
+    assert sc.op == "ge" and sc.species == "Occupied" and sc.count == 2
+    # op="ge" is serialised (only the default is omitted) and round-trips.
+    assert '"op":"ge"' in sc.model_dump_json()
+    assert ShellCondition.model_validate_json(sc.model_dump_json()) == sc
+    # A ge gate is distinct from the eq gate on the same triple.
+    eq = ShellCondition(coord=ANCHOR_COORD, shell="1nn", species=OCCUPIED, count=2)
+    assert sc != eq
+
+
+def test_shell_condition_ge_count_zero_rejected() -> None:
+    """ge with count 0 is always true AND would be satisfied by nothing
+    meaningful; worse, a ge gate must never be able to meet the -1 stub
+    sentinel, so count >= 1 is required."""
+    with pytest.raises(ValidationError, match="count >= 1"):
+        ShellCondition(coord=ANCHOR_COORD, shell="1nn", species=OCCUPIED, count=0, op="ge")
+
+
+def test_shell_condition_ge_off_anchor_rejected() -> None:
+    """ge is only allowed at NC_ANCHOR (always a real site, never the stub)."""
+    with pytest.raises(ValidationError, match="NC_ANCHOR"):
+        ShellCondition(
+            coord=CoordOffset(code="NC_NN1_PX"), shell="1nn", species=OCCUPIED, count=1, op="ge"
+        )
+
+
+def test_shell_condition_unknown_op_rejected() -> None:
+    with pytest.raises(ValidationError):
+        ShellCondition(
+            coord=ANCHOR_COORD,
+            shell="1nn",
+            species=OCCUPIED,
+            count=1,
+            op="gt",  # type: ignore[arg-type]
+        )

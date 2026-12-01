@@ -37,7 +37,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .processes import Condition, CoordOffset, Process
+from .processes import OCCUPIED, Condition, CoordOffset, Process, ShellCondition
 
 # ---------------------------------------------------------------------------
 # Internal: tree builder that accumulates C source
@@ -223,6 +223,12 @@ def _emit_count_loop_body(
     Sentinel rule: if `coord` resolves to the stub site, the variable
     is left at -1; no equality gate can match. This silently skips
     Processes whose ShellCondition references a missing-mover coord.
+    (op="ge" gates are anchor-only with count >= 1, so -1 never passes.)
+
+    The pseudo-species ``OCCUPIED`` counts present neighbours (the CSR shell
+    lists only real sites) that are neither Vacant nor the void/stub species
+    255 that sits at ``species[n_sites]``; the explicit ``< SP_COUNT`` guard
+    keeps that true even if a CSR entry ever pointed at the stub site.
     """
     coord_macro = _coord_macro(coord)
     offsets = "nn1_offsets" if shell == "1nn" else "nn2_offsets"
@@ -236,18 +242,41 @@ def _emit_count_loop_body(
     builder.emit(f"{var_name} = 0;")
     builder.emit(f"for (int _i = lat->{offsets}[_m]; _i < lat->{offsets}[_m + 1]; ++_i) {{")
     builder.push()
-    builder.emit(f"if (st->species[lat->{indices}[_i]] == SP_{species.upper()}) {var_name}++;")
+    if species == OCCUPIED:
+        builder.emit(f"const int _sp = st->species[lat->{indices}[_i]];")
+        builder.emit(f"if (_sp != SP_VACANT && _sp < SP_COUNT) {var_name}++;")
+    else:
+        builder.emit(f"if (st->species[lat->{indices}[_i]] == SP_{species.upper()}) {var_name}++;")
     builder.pop()
     builder.emit("}")
     builder.pop()
     builder.emit("}")
     builder.pop()
     builder.emit("}")
+
+
+def _sc_triple(sc: ShellCondition) -> tuple[CoordOffset, str, str]:
+    """The (coord, shell, species) key a ShellCondition's counter is shared on."""
+    return (sc.coord, sc.shell, sc.species)
+
+
+def _sc_check(sc: ShellCondition) -> str:
+    """C predicate for one ShellCondition: `var == count` or `var >= count`."""
+    var = _shell_var_name(sc.coord, sc.shell, sc.species)
+    return f"{var} {'>=' if sc.op == 'ge' else '=='} {sc.count}"
+
+
+def _is_hoistable(sc: ShellCondition) -> bool:
+    """Only op="ge" anchor gates (the hop landing-site gate) are hoisted to the
+    anchor's case. Exact gates — every pre-existing model, dissolution's anchor
+    histograms included — never are, so their emission stays byte-identical."""
+    return sc.op == "ge" and sc.coord.code == "NC_ANCHOR"
 
 
 def _emit_leaf_adds(
     builder: _TreeBuilder,
     leaf_processes: list[Process],
+    hoisted: frozenset[tuple[CoordOffset, str, str]] = frozenset(),
 ) -> None:
     """Emit `avail_sites_add` calls for all Processes that reached this
     decision-tree leaf, with shell-condition gates when present.
@@ -259,25 +288,36 @@ def _emit_leaf_adds(
     Multiple Processes at the same leaf share the count loops by
     deduplicating on (coord, shell, species).
 
+    `hoisted` holds the triples whose counters were declared at the top of
+    the enclosing anchor case (see `_emit_hoisted_anchor_case`). Their
+    hoistable (op="ge") gates were already enforced by a subtree guard, so
+    they are dropped here, and their counters are not re-declared.
+
     When ANY leaf Process has shell_conditions, the entire leaf
     emission is wrapped in a fresh `{ ... }` block so variable
     declarations don't immediately follow a `case SP_…:` label
     (which is a C23 extension under -Werror).
     """
+
+    def _leaf_checks(p: Process) -> list[ShellCondition]:
+        return [
+            sc for sc in p.shell_conditions if not (_is_hoistable(sc) and _sc_triple(sc) in hoisted)
+        ]
+
     # Collect unique (coord, shell, species) triples used by any
     # ShellCondition on any leaf Process. Order them by their stable
     # variable name to keep proclist.c byte-deterministic.
     triples: dict[tuple, str] = {}
     for p in leaf_processes:
-        for sc in p.shell_conditions:
-            key = (sc.coord, sc.shell, sc.species)
-            if key not in triples:
+        for sc in _leaf_checks(p):
+            key = _sc_triple(sc)
+            if key not in triples and key not in hoisted:
                 triples[key] = _shell_var_name(sc.coord, sc.shell, sc.species)
 
     # Sort processes by name once for deterministic output.
     sorted_procs = sorted(leaf_processes, key=lambda x: x.name)
 
-    if not triples:
+    if not triples and not any(_leaf_checks(p) for p in sorted_procs):
         # No shell conditions anywhere at this leaf → bare adds, no
         # block-wrapping needed. v0.2 path.
         for p in sorted_procs:
@@ -286,26 +326,64 @@ def _emit_leaf_adds(
 
     # Mixed/gated path: wrap everything in a block so the count-loop
     # variable declarations sit in a fresh scope.
-    builder.emit("{")
-    builder.push()
-    builder.emit("/* shell-count loops for bucket-key gating */")
-    for (coord, shell, species), var in sorted(triples.items(), key=lambda kv: kv[1]):
-        _emit_count_loop_body(builder, coord, shell, species, var)
+    if triples:
+        builder.emit("{")
+        builder.push()
+        builder.emit("/* shell-count loops for bucket-key gating */")
+        for (coord, shell, species), var in sorted(triples.items(), key=lambda kv: kv[1]):
+            _emit_count_loop_body(builder, coord, shell, species, var)
 
     for p in sorted_procs:
-        if not p.shell_conditions:
+        checks = _leaf_checks(p)
+        if not checks:
             builder.emit(f"avail_sites_add(as, P_{p.name}, site);")
         else:
-            # Build the gate predicate: AND of `var == count` per ShellCondition.
-            checks = []
-            for sc in sorted(
-                p.shell_conditions,
-                key=lambda x: (x.shell, x.species, str(x.coord)),
-            ):
-                var = triples[(sc.coord, sc.shell, sc.species)]
-                checks.append(f"{var} == {sc.count}")
-            cond = " && ".join(checks)
+            # Gate predicate: AND of `var == count` / `var >= count`.
+            cond = " && ".join(
+                _sc_check(sc)
+                for sc in sorted(checks, key=lambda x: (x.shell, x.species, str(x.coord)))
+            )
             builder.emit(f"if ({cond}) avail_sites_add(as, P_{p.name}, site);")
+    if triples:
+        builder.pop()
+        builder.emit("}")
+
+
+def _emit_hoisted_anchor_case(
+    builder: _TreeBuilder,
+    partition: list[tuple[Process, list[Condition]]],
+    hoisted: frozenset[tuple[CoordOffset, str, str]],
+    new: list[tuple[CoordOffset, str, str]],
+) -> None:
+    """Body of one `case` of the anchor switch whose Processes carry op="ge"
+    anchor gates (the hop landing-site gate).
+
+    Each new anchor counter is computed ONCE here, at the top of the case,
+    instead of once per leaf. The partition is then split by its hoisted-gate
+    signature (e.g. `>= m+1` for 1NN hops vs `>= m` for 2NN hops): every
+    group is emitted as its own subtree under one `if (...)` guard, and
+    Processes without a hoisted gate are emitted unguarded. Groups are
+    ordered by their guard string — a stable sort, never hash order.
+    """
+    builder.emit("{")
+    builder.push()
+    builder.emit("/* hoisted anchor counts for op=ge gates: computed once per anchor */")
+    for t in new:
+        _emit_count_loop_body(builder, t[0], t[1], t[2], _shell_var_name(*t))
+    inner = hoisted | frozenset(new)
+    groups: dict[tuple[str, ...], list[tuple[Process, list[Condition]]]] = {}
+    for p, rem in partition:
+        sig = tuple(sorted({_sc_check(sc) for sc in p.shell_conditions if _is_hoistable(sc)}))
+        groups.setdefault(sig, []).append((p, rem))
+    for sig in sorted(groups):
+        if not sig:
+            _emit_subtree(builder, groups[sig], inner)
+            continue
+        builder.emit(f"if ({' && '.join(sig)}) {{")
+        builder.push()
+        _emit_subtree(builder, groups[sig], inner)
+        builder.pop()
+        builder.emit("}")
     builder.pop()
     builder.emit("}")
 
@@ -313,6 +391,7 @@ def _emit_leaf_adds(
 def _emit_subtree(
     builder: _TreeBuilder,
     processes_with_remaining: list[tuple[Process, list[Condition]]],
+    hoisted: frozenset[tuple[CoordOffset, str, str]] = frozenset(),
 ) -> None:
     """Recurse: emit a switch on the most-shared coord, then per-species
     branches. Leaf = `avail_sites_add(as, P_<name>, site)` — the rate
@@ -323,7 +402,7 @@ def _emit_subtree(
     # this leaf (with shell-condition gating where present).
     leaf_processes = [p for (p, rem) in processes_with_remaining if not rem]
     if leaf_processes:
-        _emit_leaf_adds(builder, leaf_processes)
+        _emit_leaf_adds(builder, leaf_processes, hoisted)
 
     # Then: collect Processes that still have conditions.
     still_pending = [(p, rem) for (p, rem) in processes_with_remaining if rem]
@@ -338,7 +417,7 @@ def _emit_subtree(
     if not by_species:
         # Nothing matched coord — recurse on passthrough at same level.
         if passthrough:
-            _emit_subtree(builder, passthrough)
+            _emit_subtree(builder, passthrough, hoisted)
         return
 
     builder.emit(f"switch ({_species_at(coord)}) {{")
@@ -346,7 +425,23 @@ def _emit_subtree(
     for species, partition in sorted(by_species.items()):
         builder.emit(f"case SP_{species.upper()}:")
         builder.push()
-        _emit_subtree(builder, partition)
+        # op="ge" anchor gates not yet hoisted: compute them once, here.
+        new: list[tuple[CoordOffset, str, str]] = []
+        if coord.code == "NC_ANCHOR":
+            new = sorted(
+                {
+                    _sc_triple(sc)
+                    for p, _ in partition
+                    for sc in p.shell_conditions
+                    if _is_hoistable(sc)
+                }
+                - hoisted,
+                key=lambda t: _shell_var_name(*t),
+            )
+        if new:
+            _emit_hoisted_anchor_case(builder, partition, hoisted, new)
+        else:
+            _emit_subtree(builder, partition, hoisted)
         builder.emit("break;")
         builder.pop()
     builder.emit("default: break;")
@@ -355,7 +450,7 @@ def _emit_subtree(
 
     # And tail-recurse on processes that didn't reference this coord.
     if passthrough:
-        _emit_subtree(builder, passthrough)
+        _emit_subtree(builder, passthrough, hoisted)
 
 
 # ---------------------------------------------------------------------------

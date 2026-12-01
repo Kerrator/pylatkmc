@@ -15,6 +15,7 @@
 #include "avail_sites.h"
 #include "active_filter.h"
 #include "rng.h"
+#include "events_base.h"
 #include "../io/initconfig.h"
 #include "../io/xyz_writer.h"
 #include "../io/pykmc_out.h"
@@ -42,6 +43,18 @@ static void write_rebuild_metadata(FILE *fp)
  * the active_filter (surface, edge, corner). Hardcoded for FCC; if/when
  * we add BCC/HCP we'll plumb this through ModelSpec. */
 #define PYLATKMC_FCC_BULK_NN1   12
+
+_Static_assert(sizeof(((ReplicaStats *)0)->n_detached_removed)
+               == SP_COUNT * sizeof(uint64_t),
+               "ReplicaStats.n_detached_removed must have SP_COUNT entries");
+
+/* Total atoms removed as detached, over all species. */
+static unsigned long long detached_total(const uint64_t *n_det)
+{
+    unsigned long long total = 0;
+    for (int i = 0; i < SP_COUNT; ++i) total += (unsigned long long)n_det[i];
+    return total;
+}
 
 static int ensure_dir(const char *path) {
     struct stat st;
@@ -86,17 +99,31 @@ static void write_per_rank_summary(const char *path, const ReplicaContext *rep,
             "  \"n_steps\": %llu,\n"
             "  \"total_time_s\": %.9e,\n"
             "  \"mean_msd_A2\": %.6e,\n"
-            "  \"n_dissolution\": %llu,\n"
+            "  \"n_dissolution\": %llu,\n",
+            rep->rank, lat->n_sites, st->n_vac, T_K,
+            (unsigned long long)cfg->base_seed,
+            (unsigned long long)s->n_steps, s->total_time_s,
+            s->mean_msd_A2, (unsigned long long)s->n_dissolution);
+    /* Detached-removal keys only when the option is on, so an option-off
+     * summary.json is byte-identical to one written before the option. */
+    if (cfg->detached_removal_every > 0) {
+        fprintf(fp,
+                "  \"n_detached_removed\": %llu,\n"
+                "  \"n_detached_removed_Ni\": %llu,\n"
+                "  \"n_detached_removed_Fe\": %llu,\n"
+                "  \"n_detached_removed_Cr\": %llu,\n",
+                detached_total(s->n_detached_removed),
+                (unsigned long long)s->n_detached_removed[SP_NI],
+                (unsigned long long)s->n_detached_removed[SP_FE],
+                (unsigned long long)s->n_detached_removed[SP_CR]);
+    }
+    fprintf(fp,
             "  \"run_rc\": %d,\n"
 #ifdef PYLATKMC_INCREMENTAL
             "  \"n_procs\": %d",
 #else
             "  \"n_procs\": %d\n}\n",
 #endif
-            rep->rank, lat->n_sites, st->n_vac, T_K,
-            (unsigned long long)cfg->base_seed,
-            (unsigned long long)s->n_steps, s->total_time_s,
-            s->mean_msd_A2, (unsigned long long)s->n_dissolution,
             s->run_rc, (int)pylatkmc_n_procs);
 #ifdef PYLATKMC_INCREMENTAL
     write_rebuild_metadata(fp);
@@ -120,8 +147,12 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
     ActiveFilter *af  = NULL;
     Rng           rng = {0};
 
-    int rc = initconfig_load(cfg->initconfig_path, &lat, &st,
-                             (int32_t)cfg->max_dissolution_events);
+    /* Detached removal can vacate any site, so it sizes the vacancy list to
+     * n_sites (which also lifts the max_dissolution_events cap). */
+    int32_t extra_vac = (cfg->detached_removal_every > 0)
+                        ? INITCONFIG_VAC_CAPACITY_ALL
+                        : (int32_t)cfg->max_dissolution_events;
+    int rc = initconfig_load(cfg->initconfig_path, &lat, &st, extra_vac);
     if (rc != 0) {
         fprintf(stderr, "[rank %d] initconfig_load(%s) failed: %d\n",
                 rep->rank, cfg->initconfig_path, rc);
@@ -168,6 +199,20 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
     }
     active_filter_compute_static(af, &lat);
 
+    /* Scratch for detached removal; only allocated when the option is on. */
+    int32_t *detach_queue = NULL;
+    uint8_t *detach_seen  = NULL;
+    if (cfg->detached_removal_every > 0) {
+        detach_queue = malloc((size_t)lat.n_sites * sizeof *detach_queue);
+        detach_seen  = malloc((size_t)lat.n_sites * sizeof *detach_seen);
+        if (!detach_queue || !detach_seen) {
+            fprintf(stderr, "[rank %d] detached-removal scratch alloc failed\n", rep->rank);
+            free(detach_queue); free(detach_seen);
+            active_filter_free(af); avail_sites_free(as); state_free(&st); lattice_free(&lat);
+            return -ENOMEM;
+        }
+    }
+
     rng_seed(&rng, cfg->base_seed, (uint32_t)rep->rank);
 
     char traj_path[600], log_path[600], summary_path[600];
@@ -180,6 +225,7 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
         .max_time_s    = cfg->max_time_s,
         .sample_every  = cfg->sample_every,
         .summary_every = cfg->summary_every,
+        .detached_removal_every = cfg->detached_removal_every,
         .out_dir       = rep->out_dir,
         .traj_path     = traj_path,
         .log_path      = log_path,
@@ -190,11 +236,15 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
         .lat = &lat, .st = &st, .as = as, .af = af, .rng = &rng,
         .cfg = &run_cfg, .temperature_K = cfg->temperature_K,
         .overpotential_phi_eV = cfg->overpotential_phi_eV,
+        .detach_queue = detach_queue, .detach_seen = detach_seen,
     };
 
     printf("[rank %d] run: %d sites, %d vacancies, T=%.1f K, max_steps=%llu, n_procs=%d\n",
            rep->rank, lat.n_sites, st.n_vac, cfg->temperature_K,
            (unsigned long long)cfg->max_steps, (int)pylatkmc_n_procs);
+    if (cfg->detached_removal_every > 0)
+        printf("[rank %d] detached removal every %llu steps\n",
+               rep->rank, (unsigned long long)cfg->detached_removal_every);
 
     int run_rc = kmc_run(&ctx);
 
@@ -211,6 +261,8 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
     rep->stats.mean_msd_A2   = (st.n_vac > 0) ? (msd_sum_A2 / (double)st.n_vac) : 0.0;
     rep->stats.run_rc        = run_rc;
     rep->stats.n_dissolution = st.n_dissolution;
+    memcpy(rep->stats.n_detached_removed, st.n_detached_removed,
+           sizeof rep->stats.n_detached_removed);
     /* motif_counts / direction_counts are zeroed (cube-era fields, kept for
      * MPI-ABI compatibility but no longer populated in v0.2). */
 
@@ -223,6 +275,8 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
     incremental_free(ctx.inc);
 #endif
 
+    free(detach_queue);
+    free(detach_seen);
     active_filter_free(af);
     avail_sites_free(as);
     state_free(&st);
@@ -273,11 +327,13 @@ int replica_aggregate(ReplicaContext *rep, const InputConfig *cfg)
     }
     int n_success = 0, n_failed = 0;
     unsigned long long total_dissolution = 0;
+    unsigned long long total_detached = 0;
     for (int i = 0; i < N; ++i) {
         times[i] = gathered[i].total_time_s;
         msds[i]  = gathered[i].mean_msd_A2;
         steps[i] = (double)gathered[i].n_steps;
         total_dissolution += (unsigned long long)gathered[i].n_dissolution;
+        total_detached    += detached_total(gathered[i].n_detached_removed);
         if (gathered[i].run_rc == 0) n_success++;
         else                          n_failed++;
     }
@@ -313,18 +369,25 @@ int replica_aggregate(ReplicaContext *rep, const InputConfig *cfg)
             (int)pylatkmc_n_procs,
             s_mean, s_std, t_mean, t_std, m_mean, m_std,
             total_dissolution);
+    /* Detached-removal keys only when the option is on (option-off file unchanged). */
+    int detached_on = (cfg->detached_removal_every > 0);
+    if (detached_on)
+        fprintf(fp, "  \"total_detached_removed\": %llu,\n", total_detached);
 
     fputs("  \"replicas\": [\n", fp);
     for (int i = 0; i < N; ++i) {
         fprintf(fp,
                 "    {\"rank\": %d, \"run_rc\": %d, \"n_steps\": %llu, "
                 "\"total_time_s\": %.9e, \"mean_msd_A2\": %.6e, "
-                "\"n_dissolution\": %llu}%s\n",
+                "\"n_dissolution\": %llu",
                 gathered[i].rank, gathered[i].run_rc,
                 (unsigned long long)gathered[i].n_steps,
                 gathered[i].total_time_s, gathered[i].mean_msd_A2,
-                (unsigned long long)gathered[i].n_dissolution,
-                (i == N - 1) ? "" : ",");
+                (unsigned long long)gathered[i].n_dissolution);
+        if (detached_on)
+            fprintf(fp, ", \"n_detached_removed\": %llu",
+                    detached_total(gathered[i].n_detached_removed));
+        fprintf(fp, "}%s\n", (i == N - 1) ? "" : ",");
     }
 #ifdef PYLATKMC_INCREMENTAL
     fputs("  ]", fp);
