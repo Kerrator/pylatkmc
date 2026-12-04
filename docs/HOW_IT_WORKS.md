@@ -433,8 +433,12 @@ Production runs leave it off (K = 0; ruled 2026-11-23). Removal changes
 trajectories: at Au-Ag Ag75 it deleted a 2,394-atom piece that reattaches
 by itself with K = 0. Use K > 0 only as a deliberate experiment.
 
-- No change to `time_s`, `step` or the RNG stream. The next step's full
-  rescan (7.1) picks up the new vacancies, so no rate refresh is needed.
+- No change to `time_s`, `step` or the RNG stream, and no rate refresh is
+  needed. The removed sites go through `state_apply_actions`, so an
+  incremental build records them in the changed-site set and the next step
+  rematches only the anchors that read them (see Incremental builds). A
+  default (incremental-off) build picks them up in the next step's full
+  rescan (7.1).
 - A detached cluster has up to K steps to rejoin the slab, less if it
   detaches shortly before a check. Rejoining can take far longer: in one
   K = 0 run a 2,300-atom piece was attached again at 18.4 s and 38.2 s

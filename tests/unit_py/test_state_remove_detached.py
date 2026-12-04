@@ -87,6 +87,21 @@ def _have_cc() -> bool:
 
 @pytest.fixture(scope="module")
 def lib(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
+    return _build_lib(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def lib_incremental(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
+    lib = _build_lib(tmp_path_factory, incremental=True)
+    lib.changed_sites_get.restype = ctypes.c_int32
+    lib.changed_sites_get.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.POINTER(ctypes.c_int32)),
+    ]
+    return lib
+
+
+def _build_lib(tmp_path_factory: pytest.TempPathFactory, incremental: bool = False) -> ctypes.CDLL:
     if not _have_cc():
         pytest.skip("cc not on PATH")
     for src in [*SOURCES, HELPERS_SRC]:
@@ -96,6 +111,9 @@ def lib(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     builddir = tmp_path_factory.mktemp("detach_lib")
     libname = "libdetach.dylib" if os.uname().sysname == "Darwin" else "libdetach.so"
     libpath = builddir / libname
+    extra = []
+    if incremental:
+        extra = ["-DPYLATKMC_INCREMENTAL", str(RUNTIME_CORE / "changed_sites.c")]
     cmd = [
         "cc",
         "-std=c11",
@@ -110,6 +128,7 @@ def lib(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
         str(RUNTIME_CORE),
         *[str(s) for s in SOURCES],
         str(HELPERS_SRC),
+        *extra,
         "-o",
         str(libpath),
     ]
@@ -163,6 +182,13 @@ class _CState(ctypes.Structure):
         ("n_vac_max", ctypes.c_int32),
         ("time_s", ctypes.c_double),
         ("step", ctypes.c_uint64),
+        ("unwrapped_xyz", ctypes.c_void_p),
+        ("motif_counts", ctypes.c_uint64 * 8),
+        ("direction_counts", ctypes.c_uint64 * 5),
+        ("n_dissolution", ctypes.c_uint64),
+        ("n_detached_removed", ctypes.c_uint64 * 4),
+        # Read only from a -DPYLATKMC_INCREMENTAL library.
+        ("changed", ctypes.c_void_p),
     ]
 
 
@@ -226,6 +252,11 @@ class _System:
     def vac_idx_of(self) -> list[int]:
         ptr = ctypes.cast(self._view().vac_idx_of, ctypes.POINTER(ctypes.c_int32))
         return [int(ptr[s]) for s in range(N_SITES)]
+
+    def changed(self) -> list[int]:
+        out = ctypes.POINTER(ctypes.c_int32)()
+        n = self.lib.changed_sites_get(self._view().changed, ctypes.byref(out))
+        return sorted(out[i] for i in range(n))
 
     def check_invariants(self) -> None:
         species = self.species()
@@ -338,3 +369,17 @@ def test_vacancy_list_too_small_rejects_without_mutation(lib: ctypes.CDLL) -> No
         assert sysm.remove() == EINVAL
         assert (sysm.species(), sysm.vac_list(), sysm.vac_idx_of(), sysm.n_vac) == before
         assert list(sysm.counts) == [0, 0, 0, 0]
+
+
+def test_changed_set_holds_a_whole_batch(lib_incremental: ctypes.CDLL) -> None:
+    """A removal batch is one action per site; the set must not cap it (default 4)."""
+    cloud = [_site(x, y, 4) for x in range(NX) for y in range(NY)]
+    assert len(cloud) > 16
+    species = _slab_species()
+    for s in cloud:
+        species[s] = SP_FE
+    with _System(lib_incremental, species) as sysm:
+        assert sysm.changed() == []
+        assert sysm.remove() == len(cloud)
+        assert sysm.changed() == sorted(cloud)
+        sysm.check_invariants()
