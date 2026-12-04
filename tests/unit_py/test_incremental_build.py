@@ -58,11 +58,11 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #   3372100  Step 3: a rejected event is removed and the step redrawn, dt sums
 #            every draw's wait (kmc.c, kmc.h, state.h, state_actions.c), and
 #            incremental builds replay the rejection (compiled out when off).
-#   (this)   physics.max_dissolution_events saturates instead of wrapping
+#   01bf0e8  physics.max_dissolution_events saturates instead of wrapping
 #            (replica.c, initconfig.c). The commits after it (dissolution rate
 #            law, observe hooks) change no build input the off-build compiles in,
 #            so from the observe commit on this compares two different trees.
-OFF_BASE: str | None = None
+OFF_BASE: str | None = "01bf0e86c5b0317e6765786425ddf8e96dcae3af"
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 
 
