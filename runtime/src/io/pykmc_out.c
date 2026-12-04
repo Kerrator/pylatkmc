@@ -20,11 +20,16 @@ int pykmc_out_open(PykmcOutWriter *w, const char *path, int detached_cols)
     return 0;
 }
 
-void pykmc_out_close(PykmcOutWriter *w)
+/* 0, or -EIO if any write to the stream failed or the final flush (in
+ * fclose) did: a short write (a full disk, a file-size limit) is sticky in
+ * ferror, and buffered data shows only at the flush. */
+int pykmc_out_close(PykmcOutWriter *w)
 {
-    if (!w || !w->fp) return;
-    fclose(w->fp);
+    if (!w || !w->fp) return 0;
+    int failed = ferror(w->fp);
+    if (fclose(w->fp) != 0) failed = 1;
     w->fp = NULL;
+    return failed ? -EIO : 0;
 }
 
 int pykmc_out_write_row(PykmcOutWriter *w,

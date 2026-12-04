@@ -20,11 +20,16 @@ int xyz_open(XyzWriter *w, const char *path, const Lattice *lat, double T_K)
     return 0;
 }
 
-void xyz_close(XyzWriter *w)
+/* 0, or -EIO if any write to the stream failed or the final flush (in
+ * fclose) did: a short write (a full disk, a file-size limit) is sticky in
+ * ferror, and buffered data shows only at the flush. */
+int xyz_close(XyzWriter *w)
 {
-    if (!w || !w->fp) return;
-    fclose(w->fp);
+    if (!w || !w->fp) return 0;
+    int failed = ferror(w->fp);
+    if (fclose(w->fp) != 0) failed = 1;
     w->fp = NULL;
+    return failed ? -EIO : 0;
 }
 
 int xyz_write_frame(XyzWriter *w, const State *st)

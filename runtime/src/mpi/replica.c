@@ -93,7 +93,9 @@ int replica_init(ReplicaContext *rep, const InputConfig *cfg, int rank, int nran
     return agg_rc != 0 ? agg_rc : rc;
 }
 
-static void write_per_rank_summary(const char *path, const ReplicaContext *rep,
+/* 0, or -EIO if summary.json cannot be opened or any write to it (the
+ * "observe" object included) or its final flush fails. */
+static int write_per_rank_summary(const char *path, const ReplicaContext *rep,
                                     const Lattice *lat, const State *st,
                                     double T_K, const InputConfig *cfg
 #ifdef PYLATKMC_INCREMENTAL_ORACLE
@@ -105,7 +107,10 @@ static void write_per_rank_summary(const char *path, const ReplicaContext *rep,
                                     )
 {
     FILE *fp = fopen(path, "w");
-    if (!fp) return;
+    if (!fp) {
+        fprintf(stderr, "[rank %d] cannot open %s\n", rep->rank, path);
+        return -EIO;
+    }
     const ReplicaStats *s = &rep->stats;
     fprintf(fp,
             "{\n"
@@ -159,7 +164,15 @@ static void write_per_rank_summary(const char *path, const ReplicaContext *rep,
 #endif
     fputs("\n}\n", fp);
 #endif
-    fclose(fp);
+    /* A short write (a full disk, say) is sticky in ferror or shows at the
+     * flush in fclose. */
+    int write_failed = ferror(fp);
+    if (fclose(fp) != 0) write_failed = 1;
+    if (write_failed) {
+        fprintf(stderr, "[rank %d] writing %s failed\n", rep->rank, path);
+        return -EIO;
+    }
+    return 0;
 }
 
 /* Setup + kmc_run. Every early return below is a setup failure; replica_run
@@ -319,15 +332,21 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
      * MPI-ABI compatibility but no longer populated in v0.2). */
 
 #if defined(PYLATKMC_INCREMENTAL_ORACLE) && defined(PYLATKMC_OBSERVE)
-    write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg,
-                           ctx.inc, ctx.obs);
+    int sum_rc = write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K,
+                                        cfg, ctx.inc, ctx.obs);
 #elif defined(PYLATKMC_INCREMENTAL_ORACLE)
-    write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg, ctx.inc);
+    int sum_rc = write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K,
+                                        cfg, ctx.inc);
 #elif defined(PYLATKMC_OBSERVE)
-    write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg, ctx.obs);
+    int sum_rc = write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K,
+                                        cfg, ctx.obs);
 #else
-    write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg);
+    int sum_rc = write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K,
+                                        cfg);
 #endif
+    /* A lost summary.json fails the replica, a trapped one (-ENODATA, which
+     * exits 0) included; the file, if any, still holds the run's own run_rc. */
+    if (sum_rc != 0 && (run_rc == 0 || run_rc == -ENODATA)) run_rc = sum_rc;
 #ifdef PYLATKMC_OBSERVE
     observe_free(ctx.obs);
 #endif

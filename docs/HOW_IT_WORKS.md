@@ -604,11 +604,13 @@ means a bad setting: `sample_after_max_time` without its two keys (checked
 before any observation file is opened, so none is left behind), or
 `fixed_clock_hz <= 0` with a nonzero count. `-5` (EIO) means an observation
 file could not be opened, written, flushed or closed. While observing,
-`trajkmc.xyz` and `pykmc.out` are also flush-checked at each sample and at the
-end, so a failed native write is `-5` as well. A trap does not hide either: a
-run that ends with no event left (`-ENODATA`, normally exit 0) but whose
-observation files fail to close, or whose native streams fail the final
-flush check, reports `-5` and exits 1. `-34` (ERANGE) means a target
+`trajkmc.xyz` and `pykmc.out` are also flush-checked at each sample (the run
+stops there). In every build, observing or not, they are checked when
+`kmc_run` closes them, and the per-rank `summary.json` when it is written: a
+failed write, flush or close of any of them is `-5` as well. A trap does not
+hide either: a run that ends with no event left (`-ENODATA`, normally exit 0)
+but whose observation files fail to close, or whose native output or
+`summary.json` was lost, reports `-5` and exits 1. `-34` (ERANGE) means a target
 was already passed. `summary.json` gains an `"observe"` object (channel
 totals, frames written) only when a key is on, and `"stop_rule"` only when
 it is not the default.

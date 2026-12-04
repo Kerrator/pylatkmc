@@ -24,7 +24,9 @@ Covers:
     them).
   * -EINVAL for fixed_clock_hz <= 0; -EIO for an observation file that cannot
     be opened, and for failed writes to an observation or a native stream,
-    also when the run traps (ni_example, built here OBSERVE ON).
+    also when the run traps (ni_example, built here OBSERVE OFF and ON).
+  * Lost native output and a lost summary.json are -EIO (exit 1) without
+    observing too: OFF builds, and ON builds with every key off.
   * observe.c directly (ctypes driver): exact ties apply the event first,
     -ERANGE for a target already passed, a stale channel table is -EINVAL.
 
@@ -634,7 +636,8 @@ def _file_size_limit(limit: int):
 @pytest.mark.parametrize("stream", ["observation", "native"])
 def test_failed_writes_are_eio(binaries: dict, slab: Path, tmp_path: Path, stream: str) -> None:
     """With a file-size limit a stream stops taking writes. Observation
-    streams fail the run; while observing, so do trajkmc.xyz and pykmc.out."""
+    streams fail the run; while observing, so do trajkmc.xyz and pykmc.out
+    (at the first sample whose flush fails)."""
     frame = len(
         _frames(_run(binaries["OFF"], slab, tmp_path / "probe", steps=1)[1] / "trajkmc.xyz")[0]
     )
@@ -657,14 +660,48 @@ def test_failed_writes_are_eio(binaries: dict, slab: Path, tmp_path: Path, strea
         assert (rep / "trajkmc.xyz").stat().st_size <= limit
 
 
+@pytest.mark.parametrize(
+    ("flag", "extra"), [("OFF", ""), ("ON", ""), ("ON", "[observe]\nevent_counts = 0\n")]
+)
+def test_lost_native_output_is_eio_without_observing(
+    binaries: dict, slab: Path, tmp_path: Path, flag: str, extra: str
+) -> None:
+    """Not observing (an OFF build, or an ON build with every key off),
+    native streams are checked when kmc_run closes them: the run goes to its
+    end, then reports -EIO and exits 1 instead of exiting 0 with a cut-short
+    trajkmc.xyz."""
+    frame = len(
+        _frames(_run(binaries["OFF"], slab, tmp_path / "probe", steps=1)[1] / "trajkmc.xyz")[0]
+    )
+    limit = 3 * frame
+    proc, rep = _run(
+        binaries[flag], slab, tmp_path / "run", sample_every=1, extra=extra,
+        preexec=_file_size_limit(limit), status=1,
+    )  # fmt: skip
+    s = _summary(rep)
+    assert (s["run_rc"], s["n_steps"]) == (EIO, 400)
+    assert "trajkmc.xyz failed" in proc.stderr
+    assert f"replica_run failed: {EIO}" in proc.stderr
+    assert (rep / "trajkmc.xyz").stat().st_size <= limit
+    assert not any((rep / f).exists() for f in OBS_FILES)
+
+
 @pytest.fixture(scope="module")
-def trap_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """ni_example from its committed proclist (hops only), OBSERVE ON."""
+def trap_binaries(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """ni_example from its committed proclist (hops only), OBSERVE OFF and ON."""
     root = tmp_path_factory.mktemp("observe_trap")
     tree = source_tree(root / "src", "ni_example", NI_EXAMPLE)
-    binary = build(tree, root / "build", "-DPYLATKMC_OBSERVE=ON", model="ni_example")
-    skip_unless_launchable(binary)
-    return binary
+    out = {
+        flag: build(tree, root / f"build_{flag}", f"-DPYLATKMC_OBSERVE={flag}", model="ni_example")
+        for flag in ("OFF", "ON")
+    }
+    skip_unless_launchable(out["OFF"])
+    return out
+
+
+@pytest.fixture(scope="module")
+def trap_binary(trap_binaries: dict[str, Path]) -> Path:
+    return trap_binaries["ON"]
 
 
 def _one_atom_slab(dst: Path) -> Path:
@@ -684,12 +721,19 @@ def _sizes(rep: Path) -> dict[str, int]:
     return {f.name: f.stat().st_size for f in files}
 
 
-def test_a_trap_does_not_hide_a_failed_native_write(trap_binary: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("flag", "extra"),
+    [("OFF", ""), ("ON", ""), ("ON", "[observe]\nevent_counts = 1\n")],
+    ids=["off_build", "on_keys_off", "on_observing"],
+)
+def test_a_trap_does_not_hide_a_failed_native_write(
+    trap_binaries: dict, tmp_path: Path, flag: str, extra: str
+) -> None:
     """With no vacancy the run traps before its first step (run_rc -ENODATA,
     which exits 0). The file-size limit sits one byte below trajkmc.xyz's
     t = 0 frame, so that frame's flush fails at the end-of-run check, which
-    must turn the trap into -EIO and exit 1."""
-    extra = "[observe]\nevent_counts = 1\n"
+    must turn the trap into -EIO and exit 1, observing or not."""
+    trap_binary = trap_binaries[flag]
     _, probe = _run(trap_binary, FULL_NI_SLAB, tmp_path / "probe", sample_every=0, extra=extra)
     assert (_summary(probe)["run_rc"], _summary(probe)["n_steps"]) == (ENODATA, 0)
     sizes = _sizes(probe)
@@ -727,6 +771,38 @@ def test_a_trap_does_not_hide_a_failed_observation_close(trap_binary: Path, tmp_
     assert f"replica_run failed: {ENODATA}" not in proc.stderr
     assert (rep / "event_counts.csv").stat().st_size == limit
     for name in ("trajkmc.xyz", "pykmc.out"):
+        assert (rep / name).read_bytes() == (probe / name).read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("flag", "extra"),
+    [("OFF", ""), ("ON", ""), ("ON", "[observe]\nevent_counts = 1\n")],
+    ids=["off_build", "on_keys_off", "on_observing"],
+)
+def test_a_lost_summary_json_is_eio(
+    trap_binaries: dict, tmp_path: Path, flag: str, extra: str
+) -> None:
+    """One atom takes a step, then the run traps (-ENODATA, exit 0). The
+    limit sits one byte below summary.json's size (with an "observe" object
+    when observing), above every native stream, so only summary.json is cut
+    short: the replica must fail with -EIO, not pass as a trap."""
+    trap_binary = trap_binaries[flag]
+    slab = _one_atom_slab(tmp_path / "one_atom.kmcinit")
+    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra)
+    assert (_summary(probe)["run_rc"], _summary(probe)["n_steps"]) == (ENODATA, 1)
+    sizes = _sizes(probe)
+    limit = sizes["summary.json"] - 1
+    for name in (*NATIVE, *(f for f in OBS_FILES if f in sizes)):
+        assert sizes[name] <= limit, sizes  # only summary.json (and the aggregate) is cut
+    proc, rep = _run(
+        trap_binary, slab, tmp_path / "run", sample_every=0, extra=extra,
+        preexec=_file_size_limit(limit), status=1,
+    )  # fmt: skip
+    assert "summary.json failed" in proc.stderr, proc.stderr
+    assert f"replica_run failed: {EIO}" in proc.stderr, proc.stderr
+    assert f"replica_run failed: {ENODATA}" not in proc.stderr
+    assert (rep / "summary.json").stat().st_size == limit
+    for name in NATIVE:
         assert (rep / name).read_bytes() == (probe / name).read_bytes()
 
 

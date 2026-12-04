@@ -25,7 +25,8 @@ typedef struct {
 } XyzWriter;
 
 int  xyz_open(XyzWriter *w, const char *path, const Lattice *lat, double T_K);
-void xyz_close(XyzWriter *w);
+/* Closes the stream: 0, or -EIO if a write or the final flush failed. */
+int  xyz_close(XyzWriter *w);
 
 int  xyz_write_frame(XyzWriter *w, const State *st);
 

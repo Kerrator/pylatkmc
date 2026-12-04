@@ -416,14 +416,17 @@ int kmc_run(KmcContext *ctx)
         }
     }
 
-#ifdef PYLATKMC_OBSERVE
-    /* A trap ends a run normally (exit 0), so it must not hide a failed
-     * native write: -EIO replaces -ENODATA as it replaces 0. */
-    if (ctx->obs && (last_rc == 0 || last_rc == -ENODATA)
-        && (native_stream_failed(xyz.fp) || native_stream_failed(out_log.fp)))
+    /* Lost native output (trajkmc.xyz, pykmc.out) fails the run in every
+     * build, observing or not: a write that failed is sticky in ferror, and
+     * buffered rows show only at the flush in fclose. A trap ends a run
+     * normally (exit 0), so it must not hide that: -EIO replaces -ENODATA as
+     * it replaces 0; any other failure keeps its own code. */
+    int xyz_rc = xyz_close(&xyz);
+    int log_rc = pykmc_out_close(&out_log);
+    if ((xyz_rc != 0 || log_rc != 0) && (last_rc == 0 || last_rc == -ENODATA)) {
+        fprintf(stderr, "kmc_run: writing %s failed\n",
+                xyz_rc != 0 ? cfg->traj_path : cfg->log_path);
         last_rc = -EIO;
-#endif
-    xyz_close(&xyz);
-    pykmc_out_close(&out_log);
+    }
     return last_rc;
 }

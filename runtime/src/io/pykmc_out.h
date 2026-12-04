@@ -28,7 +28,8 @@ typedef struct {
 } PykmcOutWriter;
 
 int  pykmc_out_open(PykmcOutWriter *w, const char *path, int detached_cols);
-void pykmc_out_close(PykmcOutWriter *w);
+/* Closes the stream: 0, or -EIO if a write or the final flush failed. */
+int  pykmc_out_close(PykmcOutWriter *w);
 
 int  pykmc_out_write_row(PykmcOutWriter *w,
                          uint64_t step, double time_s, double dt_s,

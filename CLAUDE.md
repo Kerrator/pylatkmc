@@ -172,7 +172,8 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   `-EINVAL`) fail `input_config_load`; that propagation is OBSERVE-only, so OFF builds still ignore
   `set_key`'s return (unknown and overlong keys are skipped). `kmc_check_stop_rule` runs before
   `observe_open`. A trap does not mask an I/O error: a failed observation close or native-stream
-  flush turns `-ENODATA` into `-EIO` (exit 1). Hooks read state only — no RNG draw — so native
+  flush turns `-ENODATA` into `-EIO` (exit 1); native streams and `summary.json` are checked in
+  every build (see Exit status). Hooks read state only — no RNG draw — so native
   outputs stay byte-identical while observing. `_build_proclist_h(spec)` without the Process list
   emits no channel table, and an OBSERVE build of that header fails at compile time: the
   committed `tests/fixtures/reach/tier1_nife_w9/generated/proclist.h` is such a header (its
@@ -201,10 +202,12 @@ ruff check pylatkmc/ tests/ tools/ && mypy pylatkmc/     # ruff = hard gate; myp
   Full INI key list: `set_key` in `runtime/src/io/config_reader.c`.
 - Exit status (`runtime/src/main.c`, the same on every rank): **0** = every replica completed
   or trapped. A trap (`run_rc` = `-ENODATA`, no event left) still exits 0 but **is counted in
-  `n_failed`**, so read `run_rc`, not just the status. In an OBSERVE build a trap that also lost
-  a write (observation file close, or a native-stream flush) is `-EIO` instead, so it exits 1.
+  `n_failed`**, so read `run_rc`, not just the status. A run (trapped or not) that lost native
+  output — a failed write, flush or close of `trajkmc.xyz`/`pykmc.out` (checked at the end of
+  `kmc_run` in every build; OBSERVE builds that observe also check at each sample) or of the
+  per-rank `summary.json` — is `-EIO`, so it exits 1; so is a failed observation file close.
   **1** = any replica failed (setup or
-  inside `kmc_run`), any rank failed startup, or `aggregate_summary.json` could not be written.
+  inside `kmc_run`, or lost output), any rank failed startup, or `aggregate_summary.json` could not be written.
   **2** = usage (a rank was given no input file). Startup failures run no replica.
 - Build the `.kmcinit` referenced by `paths.initconfig_path` with `tools/build_initial_config.py`
   or `tools/xyz_to_kmcinit.py` — don't hand-roll the binary format (the `initconfig.h` docstring's
