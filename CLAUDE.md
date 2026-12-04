@@ -85,6 +85,7 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   atoms hop onto sites with 0 occupied neighbours and freeze there. `RateData` accepts unknown keys,
   so a misspelt key is silently ignored; trust `build`'s `hop landing-site gate ON` line. The gate
   protects **only the mover**: a hop can still strand a bystander that rested on the mover alone,
+  or a whole cluster connected to the slab through the mover, whose atoms all keep neighbours,
   and dissolution can strand atoms.
 - **`op='ge'` exists only at `NC_ANCHOR` with `count >= 1`** (validator-enforced, so a lower bound
   never meets the `-1` sentinel). **`"Occupied"` is a reserved pseudo-species** (rejected as a spec
@@ -100,7 +101,9 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
 - **Detached removal (`physics.detached_removal_every = K > 0`) evaporates the slab on an ungated
   model**: each check deletes the refilled dust population, substrate included. `kmc_run` warns on
   stderr (once per rank) when K > 0 and the macro is absent; the run itself is unchanged. On a
-  gated model removal cleans up rare bystander/dissolution strandings; 0 is not guaranteed.
+  gated model removal is not only cleanup: at Au-Ag Ag75 (K=1000, 6e7 steps, 3/3 seeds) it deleted
+  17% of all atoms, including a piece that reattaches with K=0. At Ag56 it removed 0. Production
+  default is off (K = 0, ruled 2026-11-23).
 - **Dissolution under-budgeting silently caps events.** The vac list is fixed-size
   (`n_vac_initial + max(max_dissolution_events, 4)`); past the cap, `state_apply_actions` returns
   `-EINVAL` and no-ops, but the discarded return + unconditional `n_dissolution++` + advancing

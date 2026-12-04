@@ -429,10 +429,17 @@ site it does not reach is set to Vacant through `state_apply_actions`:
 single atoms and whole floating clusters, every species. If the bottom
 layer is empty it removes nothing and warns once on stderr.
 
+Production runs leave it off (K = 0; ruled 2026-11-23). Removal changes
+trajectories: at Au-Ag Ag75 it deleted a 2,394-atom piece that reattaches
+by itself with K = 0. Use K > 0 only as a deliberate experiment.
+
 - No change to `time_s`, `step` or the RNG stream. The next step's full
   rescan (7.1) picks up the new vacancies, so no rate refresh is needed.
-- A detached cluster has up to K steps to rejoin the slab. An atom that
-  hops into vacuum is deleted at the next check.
+- A detached cluster has up to K steps to rejoin the slab, less if it
+  detaches shortly before a check. Rejoining can take far longer: in one
+  K = 0 run a 2,300-atom piece was attached again at 18.4 s and 38.2 s
+  after K = 1000 had deleted it at 2.93 s. Results depend on K. An atom
+  that hops into vacuum is deleted at the next check.
 - Removals are counted per species in `State.n_detached_removed[]`,
   separately from `n_dissolution`.
 - With the option on, the vacancy list is sized to `n_sites`, so
@@ -440,7 +447,8 @@ layer is empty it removes nothing and warns once on stderr.
 - With the key absent or `0`, none of this runs and every output file is
   byte-identical to a run without the feature.
 
-**Use removal only on a model with the hop landing-site gate.** Without
+**Use removal only on a model with the hop landing-site gate.** The gate
+is necessary, not sufficient. Without
 the gate (`rate_data.hop_min_final_coordination = 0`, the default), hops
 land atoms on sites with no occupied neighbour. The detached population
 refills between checks, and each check deletes it, so removal evaporates
@@ -452,20 +460,24 @@ so `mpirun -n N` shows N copies. With the gate on
 ([PATTERN_DB](PATTERN_DB.md#hop-landing-site-gate-opge-off-by-default)),
 no hop leaves its own mover unsupported. **The gate protects only the
 mover, though.** A supported hop can strand a bystander that rested on
-the mover alone, and a dissolution event can strand an atom that rested
-on the dissolved atom. On a gated model, removal cleans up these rare
-events; a count of 0 is not guaranteed. How often they happen depends on
-the model:
+the mover alone, or a whole cluster connected to the slab through the
+mover, whose atoms all keep neighbours, and a dissolution event can
+strand an atom that rested on the dissolved atom. These events are not
+always rare or small: after dealloying, a supported hop at a thin neck
+can disconnect thousands of atoms, and removal deletes them at the next
+check, whether or not they would have rejoined. How often they happen
+depends on the model:
 
-- Au-Ag controls: 0 removed in 3e5 gated steps (Ag56 2e5, Ag75 1e5), with
-  the connectivity check run after every step.
-- Ni-Fe-hop controls: 0 removed in 2.0e6 gated steps at each of Ag56 and
-  Ag75 (K = 1000).
+- Au-Ag, 6e7 gated steps (K = 1000, 3 seeds): Ag56 removed 0/0/0;
+  Ag75 removed 2,856/2,848/2,774.
+- Ni-Fe-hop, 6e7 gated steps (one seed): Ag56/75/80 removed 0/0/0.
 - Toy `ni_example` slab in the ctypes tests: 236 stranding events
   (257 atoms) in 5,000 gated steps from a rough start.
 
-The Au-Ag and Ni-Fe-hop figures are single-seed, short-horizon scoping
-runs.
+Earlier scoping windows ended before the first break: Au-Ag 0 removed in
+3e5 gated steps (Ag56 2e5, Ag75 1e5, the connectivity check run after
+every step) and Ni-Fe-hop 0 removed in 2.0e6 gated steps at each of Ag56
+and Ag75 (K = 1000). Those were single-seed, short-horizon runs.
 
 ---
 

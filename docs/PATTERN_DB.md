@@ -351,8 +351,9 @@ ShellCondition(coord=ANCHOR, shell="1nn", species="Occupied", count=t, op="ge")
   value. `kmc_run` prints one stderr warning (per rank) when
   `physics.detached_removal_every > 0` and the macro is absent.
 - **Limit.** The gate protects only the mover. A gated hop can still
-  strand a bystander that rested on the mover alone, and dissolution
-  can strand atoms too; see
+  strand a bystander that rested on the mover alone, or a whole
+  cluster connected to the slab through the mover, whose atoms all keep
+  neighbours, and dissolution can strand atoms too; see
   [HOW_IT_WORKS §7.9](HOW_IT_WORKS.md#79--detached-atom-removal-optional-off-by-default).
 
 ## Runtime: per-step pipeline

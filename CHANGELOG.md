@@ -35,9 +35,11 @@ All notable changes to pylatkmc are documented here, following
     list (`_build_proclist_h(spec, procs)`) themselves.
   - `kmc_run` prints one stderr warning (once per rank) when
     `physics.detached_removal_every > 0` on a binary without the macro.
-  - The gate protects only the mover. A gated hop can still strand a
-    bystander, and dissolution can strand atoms, so detached removal on a
-    gated model cleans up rare events; it is not guaranteed to remove 0.
+  - The gate protects only the mover. A gated hop can disconnect a
+    bystander or a whole cluster, and dissolution can strand atoms, so
+    detached removal on a gated model can delete much of the slab (17% of
+    all atoms at Au-Ag Ag75) and can delete pieces that would have
+    reattached.
     Gated runs change the kinetics and do not reproduce ungated trajectories.
     On models with 2NN hops the enrolment order changes as well.
   - Tests: `test_processes.py`, `test_spec_load.py`, `test_decision_tree.py`,
@@ -49,6 +51,8 @@ All notable changes to pylatkmc are documented here, following
   before its sample output, atoms not connected by occupied 1NN links to the bottom
   layer (`layer_index == 0`) are set to Vacant: single atoms and floating clusters,
   every species (`runtime/src/core/detach.c`). No change to time, step or the RNG.
+  Off is the production setting (ruled 2026-11-23); on a gated model removal can
+  still delete large pieces that would rejoin (see the hop landing-site gate entry).
   - Counted per species, separately from `n_dissolution`. Only when the option is on:
     `summary.json` gains `n_detached_removed` and `n_detached_removed_Ni/_Fe/_Cr`,
     `pykmc.out` gains trailing columns `n_det_Ni n_det_Fe n_det_Cr`, and
