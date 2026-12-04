@@ -141,6 +141,11 @@ ruff check pylatkmc/ tests/ tools/ && mypy pylatkmc/     # ruff = hard gate; myp
   `aggregate_summary.json`. `pykmc.out` columns (space-delimited, 9):
   `step time_s dt_s n_vac k_tot k_event Ea_eV proc_id site` — **no** motif/direction column.
   Full INI key list: `set_key` in `runtime/src/io/config_reader.c`.
+- Exit status (`runtime/src/main.c`, the same on every rank): **0** = every replica completed
+  or trapped. A trap (`run_rc` = `-ENODATA`, no event left) still exits 0 but **is counted in
+  `n_failed`**, so read `run_rc`, not just the status. **1** = any replica failed (setup or
+  inside `kmc_run`), any rank failed startup, or `aggregate_summary.json` could not be written.
+  **2** = usage (a rank was given no input file). Startup failures run no replica.
 - Build the `.kmcinit` referenced by `paths.initconfig_path` with `tools/build_initial_config.py`
   or `tools/xyz_to_kmcinit.py` — don't hand-roll the binary format (the `initconfig.h` docstring's
   field order is stale; `initconfig.c` is authoritative).

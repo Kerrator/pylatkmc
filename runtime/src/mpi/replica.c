@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <mpi.h>
 
@@ -64,6 +65,14 @@ static int ensure_dir(const char *path) {
     return -errno;
 }
 
+/* Delete <dir>/<name>, left by an earlier run. A file that is not there is fine. */
+static int remove_stale(const char *dir, const char *name) {
+    char path[600];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    if (unlink(path) == 0 || errno == ENOENT) return 0;
+    return -errno;
+}
+
 int replica_init(ReplicaContext *rep, const InputConfig *cfg, int rank, int nranks)
 {
     if (!rep || !cfg) return -EINVAL;
@@ -74,8 +83,14 @@ int replica_init(ReplicaContext *rep, const InputConfig *cfg, int rank, int nran
     snprintf(rep->out_dir, sizeof(rep->out_dir),
              "%s/replica_%04d", cfg->output_root, rank);
     int rc = ensure_dir(cfg->output_root); if (rc != 0 && rc != -EEXIST) return rc;
+    /* Both summaries are written only at the end of a run. Delete an earlier
+     * run's now, or it would read as this run's result if this one fails. The
+     * aggregate goes first, so it is gone even if this rank's folder is bad. */
+    int agg_rc = 0;
+    if (rank == 0) agg_rc = remove_stale(cfg->output_root, "aggregate_summary.json");
     rc     = ensure_dir(rep->out_dir);     if (rc != 0 && rc != -EEXIST) return rc;
-    return 0;
+    rc = remove_stale(rep->out_dir, "summary.json");
+    return agg_rc != 0 ? agg_rc : rc;
 }
 
 static void write_per_rank_summary(const char *path, const ReplicaContext *rep,
@@ -137,10 +152,10 @@ static void write_per_rank_summary(const char *path, const ReplicaContext *rep,
     fclose(fp);
 }
 
-int replica_run(ReplicaContext *rep, const InputConfig *cfg)
+/* Setup + kmc_run. Every early return below is a setup failure; replica_run
+ * records whatever this returns in rep->stats.run_rc. */
+static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
 {
-    if (!rep || !cfg) return -EINVAL;
-
     Lattice       lat = {0};
     State         st  = {0};
     AvailSites   *as  = NULL;
@@ -156,7 +171,7 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
     if (rc != 0) {
         fprintf(stderr, "[rank %d] initconfig_load(%s) failed: %d\n",
                 rep->rank, cfg->initconfig_path, rc);
-        return rc;
+        return rc == -ENODATA ? -EIO : rc;  /* -ENODATA means a trap */
     }
 
     /* Build the per-site NeighbourCode lookup table once at startup. */
@@ -284,6 +299,16 @@ int replica_run(ReplicaContext *rep, const InputConfig *cfg)
     return run_rc;
 }
 
+int replica_run(ReplicaContext *rep, const InputConfig *cfg)
+{
+    if (!rep || !cfg) return -EINVAL;
+    int rc = replica_setup_and_run(rep, cfg);
+    /* Setup failures return before the stats are filled in, and a run_rc left
+     * at 0 would count the replica as a success in replica_aggregate. */
+    rep->stats.run_rc = rc;
+    return rc;
+}
+
 /* Small helper — mean and sample std over an array. */
 static void mean_std(const double *x, int n, double *mean, double *std) {
     double s = 0.0;
@@ -396,11 +421,16 @@ int replica_aggregate(ReplicaContext *rep, const InputConfig *cfg)
 #else
     fputs("  ]\n}\n", fp);
 #endif
-    fclose(fp);
+    /* A short write (a full disk, say) shows at the flush in fclose. */
+    int write_failed = ferror(fp);
+    if (fclose(fp) != 0) write_failed = 1;
+    free(times); free(msds); free(steps); free(gathered);
+    if (write_failed) {
+        fprintf(stderr, "[rank 0] writing %s failed\n", agg_path);
+        return -EIO;
+    }
 
     printf("[rank 0] wrote %s  (n=%d, %d ok / %d failed)\n",
            agg_path, N, n_success, n_failed);
-
-    free(times); free(msds); free(steps); free(gathered);
     return 0;
 }

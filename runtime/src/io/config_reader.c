@@ -126,6 +126,13 @@ int input_config_load(InputConfig *out, const char *path)
         char *val = eq + 1;  val = lstrip(val); rstrip(val);
         set_key(out, section, key, val);
     }
+    /* A read error (a folder, say) must not pass as a file of all defaults. */
+    if (ferror(fp)) {
+        int err = errno ? errno : EIO;
+        fprintf(stderr, "input_config_load: read(%s): %s\n", path, strerror(err));
+        fclose(fp);
+        return -err;
+    }
     fclose(fp);
 
     /* Resolve relative paths against the input file's directory. */

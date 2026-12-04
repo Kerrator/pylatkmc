@@ -198,11 +198,10 @@ def demo_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     binary = build_dir / "pylatkmc_ni_dissolution_demo"
     assert binary.is_file()
 
-    # Canary launch: skip (not fail) if the binary cannot run here.
-    work = tmp_path_factory.mktemp("canary")
-    ini = _write_ini(work, "canary", VAC_FREE_SLAB, steps=1, phi=0.0)
-    proc = subprocess.run([str(binary), str(ini)], capture_output=True, text=True)
-    if proc.returncode != 0:
+    # Canary launch with no input: skip only if the binary cannot run here. A
+    # failed run exits non-zero, so a real run would turn a bug into a skip.
+    proc = subprocess.run([str(binary)], capture_output=True, text=True)
+    if proc.returncode != 2 or "usage:" not in proc.stderr:
         pytest.skip(f"demo binary could not be launched: {proc.stderr[:200]}")
     return binary
 

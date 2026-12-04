@@ -248,7 +248,7 @@ int kmc_run(KmcContext *ctx)
         rc = xyz_open(&xyz, cfg->traj_path, ctx->lat, ctx->temperature_K);
         if (rc != 0) {
             fprintf(stderr, "kmc_run: xyz_open(%s) failed: %d\n", cfg->traj_path, rc);
-            return rc;
+            return rc == -ENODATA ? -EIO : rc;  /* -ENODATA means a trap */
         }
     }
     if (cfg->log_path && cfg->log_path[0]) {
@@ -256,7 +256,7 @@ int kmc_run(KmcContext *ctx)
         if (rc != 0) {
             fprintf(stderr, "kmc_run: pykmc_out_open(%s) failed: %d\n", cfg->log_path, rc);
             xyz_close(&xyz);
-            return rc;
+            return rc == -ENODATA ? -EIO : rc;
         }
     }
 

@@ -11,8 +11,8 @@ dissolution is the only available event). Asserts:
     exp(phi/kT) between two runs of the SAME binary (proves runtime-Phi).
 
 Skipped if cmake is unavailable or the curated CSV / generated proclist is
-missing. The run-and-assert portion is skipped (not failed) if the binary
-cannot be launched in this environment.
+missing. Once built, every run must exit 0 with run_rc 0 and write its
+summary; anything else fails the test.
 """
 
 from __future__ import annotations
@@ -79,8 +79,8 @@ def demo_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return bin_path
 
 
-def _run(binary: Path, work: Path, phi: float) -> dict | None:
-    """Run the demo at overpotential `phi`; return parsed summary.json or None."""
+def _run(binary: Path, work: Path, phi: float) -> dict:
+    """Run the demo at overpotential `phi`; return its parsed summary.json."""
     out_root = work / f"out_phi{phi}"
     ini = work / f"input_phi{phi}.ini"
     ini.write_text(
@@ -98,9 +98,11 @@ def _run(binary: Path, work: Path, phi: float) -> dict | None:
     )
     proc = subprocess.run([str(binary), str(ini)], capture_output=True, text=True, check=False)
     summary = out_root / "replica_0000" / "summary.json"
-    if proc.returncode != 0 or not summary.is_file():
-        return None
-    return json.loads(summary.read_text())
+    assert proc.returncode == 0, f"exit {proc.returncode}:\n{proc.stderr}"
+    assert summary.is_file(), f"no summary.json:\n{proc.stderr}"
+    data = json.loads(summary.read_text())
+    assert data["run_rc"] == 0, data
+    return data
 
 
 def _first_k_event(work: Path, phi: float) -> float:
@@ -116,17 +118,13 @@ def _first_k_event(work: Path, phi: float) -> float:
 
 def test_dissolution_fires_and_creates_vacancy(demo_binary: Path, tmp_path: Path) -> None:
     summary = _run(demo_binary, tmp_path, phi=0.5)
-    if summary is None:
-        pytest.skip("demo binary could not be launched in this environment")
     assert summary["n_dissolution"] >= 1, "expected at least one dissolution event"
     assert summary["n_vac"] >= 1, "dissolution should leave at least one vacancy"
 
 
 def test_overpotential_scales_first_rate(demo_binary: Path, tmp_path: Path) -> None:
-    s0 = _run(demo_binary, tmp_path, phi=0.0)
-    s5 = _run(demo_binary, tmp_path, phi=0.5)
-    if s0 is None or s5 is None:
-        pytest.skip("demo binary could not be launched in this environment")
+    _run(demo_binary, tmp_path, phi=0.0)
+    _run(demo_binary, tmp_path, phi=0.5)
     k0 = _first_k_event(tmp_path, 0.0)
     k5 = _first_k_event(tmp_path, 0.5)
     # k = nu_E * exp(-(E_bare - phi)/kT)  =>  k(phi)/k(0) = exp(phi/kT)

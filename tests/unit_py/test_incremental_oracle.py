@@ -461,7 +461,7 @@ def test_failed_oracle_shows_in_the_summary(slab: Path, tmp_path: Path) -> None:
     binary = build(tree, tmp_path / "build", *CMAKE_ORACLE)
     skip_unless_launchable(binary)
     proc, out = run_kmc(binary, slab, tmp_path / "run", steps=N_STEPS, removal_every=1)
-    assert proc.returncode == 0, proc.stderr  # main.c exits 0; run_rc carries the failure
+    assert proc.returncode == 1, proc.stderr  # a failed replica fails the job; run_rc says why
     assert "[oracle] step" in proc.stderr
     summary = json.loads((out / "replica_0000" / "summary.json").read_text())
     assert summary["oracle_failures"] == 1

@@ -1,9 +1,11 @@
 """Compile gate for the PYLATKMC_INCREMENTAL CMake option and its provenance.
 
-* Off (the default) the binary is sha256-identical to a build of the base
-  commit: PYLATKMC_SHA_BASE, or else the hop-gate line's last commit before
-  the package (the gate is in the runtime, so main's pre-package commit is not
-  the same program).
+* Off (the default) the binary is sha256-identical to the off-build of a
+  base commit: PYLATKMC_SHA_BASE, or else OFF_BASE, the last commit that
+  changed the off runtime. The base's build inputs must differ from this
+  checkout's, so the test proves the changes since it compile out. OFF_BASE
+  is None on a commit that itself changes the off runtime: nothing earlier
+  builds the same program, so the comparison skips there.
 * On, the binary differs, summary.json and aggregate_summary.json end with
   `rebuild_mode` and `build_hash`, and BUILD-MANIFEST.txt records the build.
 * An on-build with no hash and no git checkout fails at configure.
@@ -21,6 +23,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -40,10 +43,19 @@ from ._incremental_helpers import (
 )
 
 ON = "-DPYLATKMC_INCREMENTAL=ON"
-# The hop landing-site gate and detached removal without the incremental
-# package: SK_detached_removal's tip (f1d7fcd) plus the T10 removal-warning
-# fix, merged into this line, so every clone of it has the commit.
-BASE_BEFORE_PACKAGE = "892652ab7e9a821300443536edf03bb427ff7ba7"
+OFF = "-DPYLATKMC_INCREMENTAL=OFF"
+# The commit whose off-build this checkout's must equal: the last commit that
+# changed the incremental-OFF runtime on purpose. A commit that changes it
+# sets OFF_BASE = None, since no earlier commit builds its program (the test
+# then skips), and a later commit pins OFF_BASE to it. Never pin a commit with
+# this checkout's build inputs (the test would compare a tree with itself).
+#   892652a  the hop-gate line before the incremental package (SK_detached_
+#            removal's tip f1d7fcd plus the T10 warning fix): the package
+#            compiled out to exactly that program until Step 2.
+#   (this)   Step 2: failed replicas exit 1 (main.c, replica.c, kmc.c,
+#            config_reader.c).
+OFF_BASE: str | None = None
+BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 
 
 def _sha256(path: Path) -> str:
@@ -72,30 +84,36 @@ def on_binary(tree: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def _sha_base(repo: Path, explicit: str | None) -> str:
-    """The commit that the off-build must equal."""
-    if explicit:
-        inputs = ("--", "CMakeLists.txt", "runtime")
-        diff = _git("diff", "--quiet", explicit, "HEAD", *inputs, cwd=repo).returncode
-        if diff == 0:
-            pytest.fail(
-                f"PYLATKMC_SHA_BASE={explicit} has HEAD's build inputs, so the test would "
-                "compare a tree with itself: name the commit before the incremental package"
-            )
-        if diff != 1:
+    """The commit whose off-build this checkout's must equal.
+
+    It may contain the incremental package: base_binary builds it with the
+    package off. Its build inputs must differ from the working tree's, or
+    there is nothing to compare.
+    """
+    if not explicit and OFF_BASE is None:
+        pytest.skip(
+            "OFF_BASE is None: this commit changes the off runtime, so no earlier "
+            "commit builds the same program; set PYLATKMC_SHA_BASE to compare anyway"
+        )
+    base = explicit or OFF_BASE
+    assert base is not None
+    if _git("cat-file", "-e", f"{base}^{{commit}}", cwd=repo).returncode != 0:
+        if explicit:
             pytest.fail(f"PYLATKMC_SHA_BASE={explicit} is not a commit in this checkout")
-        cmake = _git("show", f"{explicit}:CMakeLists.txt", cwd=repo).stdout
-        has_source = _git("cat-file", "-e", f"{explicit}:runtime/src/core/incremental.c", cwd=repo)
-        if has_source.returncode == 0 or re.search(
-            r"^\s*(?i:option)\s*\(\s*PYLATKMC_INCREMENTAL\b", cmake, re.M
-        ):
+        pytest.skip(f"no base: {OFF_BASE} is not in this clone; set PYLATKMC_SHA_BASE")
+    diff = _git("diff", "--quiet", base, "--", *BUILD_INPUTS, cwd=repo).returncode
+    if diff == 0:
+        if explicit:
             pytest.fail(
-                f"PYLATKMC_SHA_BASE={explicit} already contains the incremental package: "
-                "name the commit before it"
+                f"PYLATKMC_SHA_BASE={explicit} has this checkout's build inputs, so the "
+                "test would compare a tree with itself: name an earlier commit"
             )
-        return explicit
-    if _git("cat-file", "-e", f"{BASE_BEFORE_PACKAGE}^{{commit}}", cwd=repo).returncode != 0:
-        pytest.skip(f"no base: {BASE_BEFORE_PACKAGE} is not in this clone; set PYLATKMC_SHA_BASE")
-    return BASE_BEFORE_PACKAGE
+        # The off runtime changed at OFF_BASE and nothing has changed since:
+        # no commit before this one builds the same program from other inputs.
+        pytest.skip(f"no build input has changed since OFF_BASE {base[:7]}: nothing to compare")
+    if diff != 1:
+        pytest.fail(f"git diff {base} failed")
+    return base
 
 
 @pytest.fixture(scope="module")
@@ -105,12 +123,15 @@ def base_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     base = _sha_base(REPO_ROOT, os.environ.get("PYLATKMC_SHA_BASE"))
     src = tmp_path_factory.mktemp("base_src")
     archive = subprocess.run(
-        ["git", "archive", base, "CMakeLists.txt", "runtime"], cwd=REPO_ROOT, capture_output=True
+        ["git", "archive", base, *BUILD_INPUTS], cwd=REPO_ROOT, capture_output=True
     )
     assert archive.returncode == 0, archive.stderr
     subprocess.run(["tar", "-xf", "-", "-C", str(src)], input=archive.stdout, check=True)
     install_model(src)
-    return build(src, tmp_path_factory.mktemp("build_base"))
+    # A base with the package is built with it off; one without has no option.
+    cmake = (src / "CMakeLists.txt").read_text()
+    has_option = re.search(r"^\s*(?i:option)\s*\(\s*PYLATKMC_INCREMENTAL\b", cmake, re.M)
+    return build(src, tmp_path_factory.mktemp("build_base"), *([OFF] if has_option else []))
 
 
 def test_off_build_is_sha256_identical_to_base(off_binary: Path, base_binary: Path) -> None:
@@ -337,7 +358,11 @@ def test_explicit_base_with_heads_build_inputs_is_refused(tmp_path: Path) -> Non
         _sha_base(repo, "no-such-commit")
 
 
-def test_explicit_base_containing_incremental_package_is_refused(tmp_path: Path) -> None:
+def test_base_containing_incremental_package_is_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A base with the package is fine (base_binary builds it off); a default
+    OFF_BASE with the checkout's build inputs has nothing to compare."""
     if shutil.which("git") is None:
         pytest.skip("git not on PATH")
     repo = tmp_path / "repo"
@@ -357,13 +382,22 @@ def test_explicit_base_containing_incremental_package_is_refused(tmp_path: Path)
     before = commit("before")
     cmake.write_text('option(PYLATKMC_INCREMENTAL "Incremental rebuild" OFF)\n')
     option_only = commit("option only")
-    cmake.write_text("# no incremental option\n")
     (core / "incremental.c").write_text("/* incremental implementation */\n")
-    source_only = commit("source only")
-    (core / "main.c").write_text("/* later build change */\n")
-    commit("change the build inputs again")
+    with_source = commit("source too")
+    (core / "incremental.c").write_text("/* changed, still compiled out */\n")
+    head = commit("change the build inputs again")
 
-    assert _sha_base(repo, before) == before
-    for base in (option_only, source_only):
-        with pytest.raises(pytest.fail.Exception, match=f"PYLATKMC_SHA_BASE={base}"):
-            _sha_base(repo, base)
+    for base in (before, option_only, with_source):
+        assert _sha_base(repo, base) == base
+        monkeypatch.setattr(sys.modules[__name__], "OFF_BASE", base)
+        assert _sha_base(repo, None) == base
+    monkeypatch.setattr(sys.modules[__name__], "OFF_BASE", head)
+    with pytest.raises(pytest.skip.Exception, match="nothing to compare"):
+        _sha_base(repo, None)
+    monkeypatch.setattr(sys.modules[__name__], "OFF_BASE", "0" * 40)
+    with pytest.raises(pytest.skip.Exception, match="not in this clone"):
+        _sha_base(repo, None)
+    monkeypatch.setattr(sys.modules[__name__], "OFF_BASE", None)
+    with pytest.raises(pytest.skip.Exception, match="changes the off runtime"):
+        _sha_base(repo, None)
+    assert _sha_base(repo, before) == before  # an explicit base still compares

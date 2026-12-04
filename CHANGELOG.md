@@ -115,6 +115,26 @@ All notable changes to pylatkmc are documented here, following
   - `tests/ingest` reads live outputs from `PYKMC_ANALYSIS_OUTPUT_DIR` (legacy
     `PYKMC_KMC_ROOT` still works) and skips when the files are absent.
 
+### Fixed
+
+- **A failed replica is no longer reported as a success.** A replica that failed
+  in setup kept `run_rc` 0, the process always exited 0, and an earlier run's
+  summaries survived in a reused output folder.
+  - A setup failure is counted in `n_failed` with its error code.
+  - If any replica fails, every rank exits 1. A trap (`run_rc` = `-ENODATA`)
+    still exits 0 and is still counted in `n_failed`. An `ENODATA` error from
+    opening a file is reported as `-EIO`, so it cannot pass as a trap.
+  - If startup fails on any rank, no replica runs and every rank exits 1, or 2
+    if a rank was given no input file; before, the other ranks could hang. An
+    input path that opens but cannot be read, such as a folder, now fails.
+  - At startup each rank deletes its old `replica_NNNN/summary.json`, and rank 0
+    the old `aggregate_summary.json`; one that cannot be deleted fails startup.
+    A rank with no input file, or one it cannot read or rejects, deletes
+    nothing, so read the exit status too.
+  - If rank 0 cannot write `aggregate_summary.json` (or the gather fails),
+    every rank exits 1; before, the failure was ignored and the job exited 0.
+  - Output files of completed and trapped runs are byte-identical to before.
+
 Candidates for v0.4 (none committed):
 
 - Bystander runtime support — implement count-tuple expansion in
