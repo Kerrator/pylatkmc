@@ -105,6 +105,11 @@ All notable changes to pylatkmc are documented here, following
   `ni_dissolution_demo` regenerates unchanged, header goldens for both laws,
   both laws with the hop gate on, PYTHONHASHSEED determinism, C<->Python
   agreement via ctypes).
+- `test_dissolution_rate.py`: the pyKMC parity check can no longer pass by
+  skipping. A hermetic test pins `sha256(pylatkmc/dissolution_rate.py)` to
+  pyKMC's copy (`SK_dissolution` 650bd097); the live grid test reads
+  `PYKMC_DISSOLUTION_RATE_PATH` (skips with a reason when unset, fails when set
+  to a missing file, asserts byte equality when present).
 
 ### Changed
 
