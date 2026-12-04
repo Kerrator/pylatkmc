@@ -227,12 +227,17 @@ int kmc_run(KmcContext *ctx)
 #ifndef PYLATKMC_HOP_MIN_FINAL_COORDINATION
     /* proclist.h defines this macro only when every hop carries the landing-
      * site gate (spec rate_data.hop_min_final_coordination > 0). Without it,
-     * hops land atoms with no occupied neighbour and removal deletes them. */
+     * hops land atoms with no occupied neighbour and removal deletes them.
+     * The gate is necessary, not sufficient: a gated hop can still cut off a
+     * whole piece, and removal deletes it even if it would have rejoined.
+     * Tests match the message's prefix, up to "evaporates the slab". */
     if (cfg->detached_removal_every > 0)
         fprintf(stderr,
             "[kmc] warning: detached removal on an ungated model evaporates the slab; "
             "set rate_data.hop_min_final_coordination = 1 in the model spec and "
-            "regenerate (proclist.h then defines PYLATKMC_HOP_MIN_FINAL_COORDINATION)\n");
+            "regenerate (proclist.h then defines PYLATKMC_HOP_MIN_FINAL_COORDINATION). "
+            "The gate is necessary, not sufficient: a gated model can still lose "
+            "large pieces that would have rejoined. Production runs leave removal off\n");
 #endif
 
     XyzWriter       xyz = {0};
