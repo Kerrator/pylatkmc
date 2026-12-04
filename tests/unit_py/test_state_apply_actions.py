@@ -198,6 +198,7 @@ class _State:
     #   uint64_t  motif_counts[8];
     #   uint64_t  direction_counts[5];
     #   uint64_t  n_dissolution;
+    #   uint64_t  n_detached_removed[4];
     #   ChangedSites *changed;   (PYLATKMC_INCREMENTAL builds only)
     #
     # We use a Structure to mirror this. uintptr_t for pointer fields keeps
@@ -218,6 +219,7 @@ class _State:
                 ("motif_counts", ctypes.c_uint64 * 8),
                 ("direction_counts", ctypes.c_uint64 * 5),
                 ("n_dissolution", ctypes.c_uint64),
+                ("n_detached_removed", ctypes.c_uint64 * 4),
                 # Read only from a -DPYLATKMC_INCREMENTAL library.
                 ("changed", ctypes.c_void_p),
             ]
