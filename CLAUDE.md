@@ -118,7 +118,13 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   (`n_vac_initial + max(max_dissolution_events, 4)`); past the cap every dissolution is rejected
   and redrawn, so the run goes on as hops (or traps) with slower steps. Budget
   above the number of dissolvable atoms. Default `max_dissolution_events=0` ⇒ only 4 events;
-  default `overpotential_phi_eV=0` ⇒ effectively no dissolution at all.
+  default `overpotential_phi_eV=0` ⇒ effectively no dissolution at all. **`detached_removal_every
+  = K > 0` removes the cap**: `replica.c` then sizes the vac list to every site
+  (`INITCONFIG_VAC_CAPACITY_ALL`), so `max_dissolution_events` is ignored and nothing is ever
+  rejected for a full list. To exercise (or rely on) the cap, run with K = 0. The budget
+  saturates, never wraps: the list holds at most n_sites, so any budget >= n_sites -
+  n_vac_initial (and any value >= 2^31, which `replica.c` maps to the sentinel) means every
+  site. `INITCONFIG_VAC_CAPACITY_ALL` is `INT32_MAX`, so the sentinel and a huge budget agree.
 - **`dissolution_prefactor_Hz` runtime override** silently replaces the baked prefactor for **all**
   electrochemical Processes when `> 0` (a value of exactly `0` means "use baked," not "set to 0").
 - **`KB_EV_PER_K` has one source** (`rate_expression.py`), mirrored into the generated C macro and

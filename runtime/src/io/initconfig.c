@@ -135,9 +135,13 @@ int initconfig_load(const char *path, Lattice *lat_out, State *st_out,
      * n_vac constant; non-conservative dissolution events each add +1. The
      * caller passes max_dissolution_events as extra_vac_capacity; we always
      * keep at least a small floor of slack for exchange-type events. */
+    /* The list never needs more than N slots, so any budget that would pass
+     * N (INITCONFIG_VAC_CAPACITY_ALL included) is N; the sum is taken in 64
+     * bits so a large budget cannot overflow int32. */
     int32_t slack = extra_vac_capacity > 4 ? extra_vac_capacity : 4;
-    int32_t n_vac_max = (extra_vac_capacity == INITCONFIG_VAC_CAPACITY_ALL)
-                        ? N : n_vac_initial + slack;
+    int64_t want  = (int64_t)n_vac_initial + (int64_t)slack;
+    int32_t n_vac_max = (extra_vac_capacity == INITCONFIG_VAC_CAPACITY_ALL || want > N)
+                        ? N : (int32_t)want;
 
     int scode = state_alloc(st_out, N, n_vac_max);
     if (scode != 0) {

@@ -32,7 +32,10 @@ typedef struct {
                                       * (dissolution) Processes at startup: k = nu_E*exp(-(Ea-Phi)/kT). */
     double   dissolution_prefactor_Hz; /* optional nu_E override (Hz); 0 = use the baked value. */
     uint64_t max_dissolution_events; /* extra vacancy-list capacity to budget for dissolution events
-                                      * (each dissolution is +1 vacancy). 0 = default slack only. */
+                                      * (each dissolution is +1 vacancy). 0 = default slack only
+                                      * (4). Saturating: the list holds at most n_sites, so any
+                                      * value >= n_sites - n_vac_initial (incl. >= 2^31) sizes it
+                                      * to every site; it never wraps. */
     uint64_t detached_removal_every; /* every K steps, remove atoms not 1NN-connected to the bottom
                                       * layer (detach.h). 0 = off (default). When on, the vacancy
                                       * list is sized to n_sites, so max_dissolution_events no

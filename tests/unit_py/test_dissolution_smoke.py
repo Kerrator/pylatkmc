@@ -140,3 +140,22 @@ def test_events_past_the_vacancy_cap_are_not_counted(demo_binary: Path, tmp_path
     dissolution outruns the hops, so the cap is hit in the first few steps."""
     summary = _run(demo_binary, tmp_path, phi=2.0, max_events=0, T_K=300.0)
     assert (summary["n_dissolution"], summary["n_vac"], summary["n_steps"]) == (4, 4, 50)
+
+
+def test_an_exact_budget_caps_at_that_many(demo_binary: Path, tmp_path: Path) -> None:
+    """On the vacancy-free slab a budget of 10 leaves room for exactly 10."""
+    summary = _run(demo_binary, tmp_path, phi=2.0, max_events=10, T_K=300.0)
+    assert (summary["n_dissolution"], summary["n_vac"], summary["n_steps"]) == (10, 10, 50)
+
+
+@pytest.mark.parametrize("max_events", [2**31 - 1, 2**31, 2**32 + 3, 2**64 - 1])
+def test_huge_budgets_saturate_instead_of_wrapping(
+    demo_binary: Path, tmp_path: Path, max_events: int
+) -> None:
+    """physics.max_dissolution_events is a uint64; a budget at or past INT32_MAX
+    sizes the vacancy list to every site. Cast straight to int32, 2**31 and
+    2**64 - 1 went negative and 2**32 + 3 became 3, each leaving the default 4
+    slots, so the cap bound after 4 dissolutions."""
+    summary = _run(demo_binary, tmp_path, phi=2.0, max_events=max_events, T_K=300.0)
+    assert summary["n_dissolution"] > 4, summary
+    assert summary["n_vac"] == summary["n_dissolution"]

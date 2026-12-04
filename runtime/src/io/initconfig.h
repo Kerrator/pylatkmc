@@ -36,8 +36,12 @@
  * max_dissolution_events here so state_apply_actions doesn't reject dissolutions
  * once n_vac would exceed n_vac_max. A small default slack is always applied.
  *
- * Passing INITCONFIG_VAC_CAPACITY_ALL instead sizes the list to n_sites (every
- * site may become vacant); detached-atom removal uses this. */
+ * The list is never larger than n_sites: a budget with n_vac_initial +
+ * extra_vac_capacity > n_sites gets exactly n_sites. Passing
+ * INITCONFIG_VAC_CAPACITY_ALL (INT32_MAX) asks for that explicitly (every site
+ * may become vacant); detached-atom removal uses it, and replica.c saturates a
+ * physics.max_dissolution_events at or past INT32_MAX to it, so the sentinel
+ * and a huge budget mean the same thing and a uint64 budget never wraps. */
 #define INITCONFIG_VAC_CAPACITY_ALL INT32_MAX
 
 int initconfig_load(const char *path, Lattice *lat_out, State *st_out,

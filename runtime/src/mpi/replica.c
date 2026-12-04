@@ -163,10 +163,15 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
     Rng           rng = {0};
 
     /* Detached removal can vacate any site, so it sizes the vacancy list to
-     * n_sites (which also lifts the max_dissolution_events cap). */
-    int32_t extra_vac = (cfg->detached_removal_every > 0)
-                        ? INITCONFIG_VAC_CAPACITY_ALL
-                        : (int32_t)cfg->max_dissolution_events;
+     * n_sites (which also lifts the max_dissolution_events cap). A budget at
+     * or past INT32_MAX saturates to the same "every site" request instead of
+     * wrapping to a small or negative int32 (which would leave 4 slots);
+     * initconfig_load clamps any smaller budget to n_sites too. */
+    int32_t extra_vac =
+        (cfg->detached_removal_every > 0
+         || cfg->max_dissolution_events >= (uint64_t)INITCONFIG_VAC_CAPACITY_ALL)
+            ? INITCONFIG_VAC_CAPACITY_ALL
+            : (int32_t)cfg->max_dissolution_events;
     int rc = initconfig_load(cfg->initconfig_path, &lat, &st, extra_vac);
     if (rc != 0) {
         fprintf(stderr, "[rank %d] initconfig_load(%s) failed: %d\n",

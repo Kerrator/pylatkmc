@@ -148,6 +148,14 @@ All notable changes to pylatkmc are documented here, following
     every rank exits 1; before, the failure was ignored and the job exited 0.
   - Output files of completed and trapped runs are byte-identical to before.
 
+- **`physics.max_dissolution_events` no longer wraps.** The uint64 budget was
+  cast straight to int32, so 2^31 and 2^64 - 1 became negative and 2^32 + 3
+  became 3, each leaving the default 4 vacancy slots, and a budget near
+  INT32_MAX overflowed `n_vac_initial + slack`. A budget at or past INT32_MAX
+  now saturates to the "every site" request (`INITCONFIG_VAC_CAPACITY_ALL`),
+  and `initconfig_load` caps the list at n_sites, so any budget of at least
+  n_sites - n_vac_initial means every site. Smaller budgets are unchanged.
+
 Candidates for v0.4 (none committed):
 
 - Bystander runtime support — implement count-tuple expansion in
