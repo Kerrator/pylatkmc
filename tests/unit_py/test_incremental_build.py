@@ -64,9 +64,10 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #            so from the observe commit on this compares two different trees.
 #   dcb3aed  lost native output and a lost summary.json are -EIO in every
 #            build (xyz_writer.c, pykmc_out.c, kmc.c, replica.c).
-#   (this commit) pykmc.out's k_event is the selection rate, override
-#            included (kmc.c): None.
-OFF_BASE: str | None = None
+#   37720a8  pykmc.out's k_event is the selection rate, override included
+#            (kmc.c). The commits after it change only OBSERVE-only code,
+#            Python and fixtures, so the off-build is that program.
+OFF_BASE: str | None = "37720a806fd93672b447a38fe2d7257fb030094d"
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 
 

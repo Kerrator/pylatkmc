@@ -595,9 +595,11 @@ names, each with nothing after it. Anything else fails `input_config_load`
 (`-22`): every rank exits 1 and no replica folder is touched. So does any
 other key in `[observe]` (a misspelling such as `event_count` would otherwise
 leave its stream off without a word), and any `section.key` of 128 or more
-characters, which the reader cannot hold (`set_key` returns `-22`). A build
-without the option still warns about unknown keys and skips them, and skips
-overlong ones silently, as before.
+characters, which the reader cannot hold (`set_key` returns `-22`), and any
+`[section]` name of 64 or more characters (truncating it would make a
+different, shorter key). A build without the option still warns about unknown
+keys and skips them, skips overlong ones silently, and truncates overlong
+section names, as before.
 
 Other failures set the replica's `run_rc` and the job exits 1. `-22` (EINVAL)
 means a bad setting: `sample_after_max_time` without its two keys (checked

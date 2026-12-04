@@ -172,9 +172,10 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   re-checks), and codegen **fails** if sanitising makes two (family_id, mover) pairs share a
   default label (`a-b`/`a.b`, `Ni`/`NI`; `observation_channel_collisions`); an explicit shared
   label is not a collision. `[observe]` values, `run.stop_rule`, any unknown `[observe]` key
-  (e.g. `observe.event_count`) and any `section.key` of 128+ characters (`set_key` returns
-  `-EINVAL`) fail `input_config_load`; that propagation is OBSERVE-only, so OFF builds still ignore
-  `set_key`'s return (unknown and overlong keys are skipped). `kmc_check_stop_rule` runs before
+  (e.g. `observe.event_count`), any `section.key` of 128+ characters (`set_key` returns
+  `-EINVAL`) and any section name of 64+ characters (it would be truncated into another section)
+  fail `input_config_load`; that propagation is OBSERVE-only, so OFF builds still ignore
+  `set_key`'s return (unknown and overlong keys are skipped, overlong sections truncated). `kmc_check_stop_rule` runs before
   `observe_open`. A trap does not mask an I/O error: a failed observation close or native-stream
   flush turns `-ENODATA` into `-EIO` (exit 1); native streams and `summary.json` are checked in
   every build (see Exit status). Hooks read state only — no RNG draw — so native

@@ -179,6 +179,18 @@ int input_config_load(InputConfig *out, const char *path)
             char *end = strchr(s, ']');
             if (!end) { fclose(fp); return -EPROTO; }
             *end = 0;
+#ifdef PYLATKMC_OBSERVE
+            /* A section name the buffer cannot hold would be truncated into a
+             * different, shorter name, turning a long section.key (which fails
+             * below) into a short unknown key that is only warned about. */
+            if (strlen(s + 1) >= sizeof section) {
+                fprintf(stderr, "input_config_load: %s:%d: section name of %zu "
+                                "characters is too long (max %zu)\n",
+                        path, lineno, strlen(s + 1), sizeof section - 1);
+                fclose(fp);
+                return -EINVAL;
+            }
+#endif
             snprintf(section, sizeof section, "%s", s + 1);
             continue;
         }

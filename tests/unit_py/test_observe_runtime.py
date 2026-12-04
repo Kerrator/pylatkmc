@@ -19,9 +19,9 @@ Covers:
   * A fixed-clock target before the first event: "fixed" rows at step 0, but
     never an initial "native" row.
   * run.stop_rule = sample_after_max_time, and its -EINVAL cases.
-  * Strict loading: bad [observe] values, unknown [observe] keys and a
-    section.key of 128+ characters fail input_config_load (OFF builds ignore
-    them).
+  * Strict loading: bad [observe] values, unknown [observe] keys, a
+    section.key of 128+ characters and a section name of 64+ characters fail
+    input_config_load (OFF builds ignore them).
   * -EINVAL for fixed_clock_hz <= 0; -EIO for an observation file that cannot
     be opened, and for failed writes to an observation or a native stream,
     also when the run traps (ni_example, built here OBSERVE OFF and ON).
@@ -593,6 +593,34 @@ def test_overlong_key_fails_the_config_load_of_an_observe_build(
         else:
             assert f"unknown key 'physics.{key}'" in proc.stderr
         _, rep = _run(binaries["OFF"], slab, tmp_path / f"off_{tag}", steps=20, extra=extra)
+        assert _summary(rep)["run_rc"] == 0
+
+
+def test_overlong_section_fails_the_config_load_of_an_observe_build(
+    binaries: dict, slab: Path, tmp_path: Path
+) -> None:
+    """The section name buffer holds 63 characters. A longer one would be
+    truncated into another, shorter section, so a section.key that cannot
+    fit set_key's buffer would become a short unknown key that is only
+    warned about. An observe build fails the load; an OFF build truncates
+    and warns, as before."""
+    key = "k" * 63  # <63 s>.<key> is 127 characters and fits; <64 s>.<key> is 128
+    for tag, n, on_status in (("fits", 63, 0), ("overlong", 64, 1)):
+        section = "s" * n
+        extra = f"[{section}]\n{key} = 1\n"
+        proc, rep = _run(
+            binaries["ON"], slab, tmp_path / f"on_{tag}", steps=20, extra=extra,
+            status=on_status, summary=on_status == 0,
+        )  # fmt: skip
+        if on_status:
+            assert f"section name of {n} characters is too long" in proc.stderr, proc.stderr
+            assert f"input_config_load failed: {EINVAL}" in proc.stderr
+            assert "unknown key" not in proc.stderr
+            assert not rep.exists()
+        else:
+            assert f"unknown key '{section}.{key}'" in proc.stderr
+        proc, rep = _run(binaries["OFF"], slab, tmp_path / f"off_{tag}", steps=20, extra=extra)
+        assert f"unknown key '{'s' * 63}.{key}'" in proc.stderr
         assert _summary(rep)["run_rc"] == 0
 
 
