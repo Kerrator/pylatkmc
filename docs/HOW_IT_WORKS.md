@@ -578,10 +578,11 @@ purpose is allowed. `pylatkmc-gen info <spec>` lists the channels.
 
 A `proclist.h` written without the Process list (`_build_proclist_h(spec)`,
 as older out-of-repo generators do) has no channel table, and an observe
-build of it stops at the `#error` in `observe.c`. The committed
-`tests/fixtures/reach/tier1_nife_w9/generated/proclist.h` is one: build that
-model with `PYLATKMC_OBSERVE` off, or regenerate it with a generator that
-passes the Process list.
+build of it stops at the `#error` in `observe.c`; regenerate it with a
+generator that passes the Process list. The committed
+`tests/fixtures/reach/tier1_nife_w9/generated/proclist.h` was one: it was
+regenerated that way from its generator's inputs (`proclist.c` and the rest
+of the header unchanged, the table added), so it builds with the option.
 
 `run.stop_rule = sample_after_max_time` keeps stepping past `max_time_s` up
 to the first `sample_every` step, so the last `trajkmc.xyz` frame lies

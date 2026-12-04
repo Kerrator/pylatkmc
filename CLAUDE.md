@@ -181,10 +181,12 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   flush turns `-ENODATA` into `-EIO` (exit 1); native streams and `summary.json` are checked in
   every build (see Exit status). Hooks read state only — no RNG draw — so native
   outputs stay byte-identical while observing. `_build_proclist_h(spec)` without the Process list
-  emits no channel table, and an OBSERVE build of that header fails at compile time: the
-  committed `tests/fixtures/reach/tier1_nife_w9/generated/proclist.h` is such a header (its
-  out-of-repo generator does not pass the Process list), so `-DPYLATKMC_OBSERVE=ON` with that
-  model hits the `#error` in `observe.c`. Don't paste a channel table into it by hand.
+  emits no channel table, and an OBSERVE build of that header fails at compile time (the
+  `#error` in `observe.c`). The committed `tests/fixtures/reach/tier1_nife_w9/generated/
+  proclist.h` was such a header (its out-of-repo `tier1_generate.py` omits the Process list); it
+  was regenerated from that generator's own inputs with the Process list passed — `proclist.c` and
+  the rest of the header byte-identical, only the channel table added — so it builds OBSERVE ON.
+  Don't paste a channel table into a header by hand.
 - **Inert INI keys**: `summary_every` (`summary.json` is written once at end only),
   `rng_replay_path`, and `ratetable_path` are accepted but never acted on.
 

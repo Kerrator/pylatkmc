@@ -18,8 +18,8 @@ All notable changes to pylatkmc are documented here, following
   `<family_id>_<mover>`, dissolution `dissolution_<mover>`, else `family_id`;
   codegen rejects a label that is not a C identifier) feeds a channel table
   at the end of `proclist.h`; `pylatkmc-gen info` lists it. `proclist.c` is
-  unchanged; the three models' and the `ctrl_auag623` fixture's
-  `proclist.h` gain the table. Only accepted events are observed: a
+  unchanged; the three models' and the `ctrl_auag623` and `tier1_nife_w9`
+  fixtures' `proclist.h` gain the table. Only accepted events are observed: a
   rejected, redrawn draw is never counted, and fixed-clock snapshots are
   written once the step's event is accepted, with its time. `[observe]`
   values and `run.stop_rule` parse strictly (`-EINVAL` at load), and so does
@@ -31,8 +31,7 @@ All notable changes to pylatkmc are documented here, following
   run `-EIO` (exit 1). `event_counts.csv` has no initial native row; a
   fixed-clock target before the first event gives `fixed` rows at step 0.
   Codegen fails when two distinct families or movers would share one
-  sanitised default channel (`a-b`/`a.b`). The `tier1_nife_w9` test fixture's
-  `proclist.h` has no channel table, so it cannot be built with the option.
+  sanitised default channel (`a-b`/`a.b`).
   See [HOW_IT_WORKS](docs/HOW_IT_WORKS.md#observation-hooks-optional-build-off-by-default).
 
 - Optional incremental event-table updates for supported generated models.

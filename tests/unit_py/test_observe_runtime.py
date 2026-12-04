@@ -438,6 +438,37 @@ def test_rejected_draws_are_never_observed(b1_binaries: dict, slab: Path, tmp_pa
         assert times[j] <= float(row[0]) * (1 + 1e-9) and float(row[0]) < float(row[3])
 
 
+def test_tier1_fixture_builds_and_observes(tmp_path: Path) -> None:
+    """tests/fixtures/reach/tier1_nife_w9 (written by an out-of-repo
+    generator) carries a channel table, so it builds OBSERVE ON. Observing
+    keeps its native outputs byte-identical to OFF, and the channel totals
+    match the pykmc.out proc_id tally."""
+    model = "tier1_nife_w9"
+    tree = source_tree(tmp_path / "src", model)
+    bins = {
+        f: build(tree, tmp_path / f"build_{f}", f"-DPYLATKMC_OBSERVE={f}", model=model)
+        for f in ("OFF", "ON")
+    }
+    skip_unless_launchable(bins["OFF"])
+    slab = make_slab(tmp_path / "tier1.kmcinit", "tier1_8x8x10")
+    steps, phi = 200, "overpotential_phi_eV = 3.3\n"
+    _, off = _run(bins["OFF"], slab, tmp_path / "off", steps=steps, extra=phi)
+    _, rep = _run(
+        bins["ON"], slab, tmp_path / "on", steps=steps, extra=phi + "[observe]\nevent_counts = 1\n"
+    )
+    for f in NATIVE:
+        assert (rep / f).read_bytes() == (off / f).read_bytes(), f
+    names, proc_channel = _header_channels(FIXTURES / model / "generated" / "proclist.h")
+    assert names == ["dissolution_fe", "hop_fe_fe", "hop_ni_ni"]
+    assert len(proc_channel) == _summary(rep)["n_procs"]
+    tally = [0] * len(names)
+    for r in _log(rep):
+        tally[proc_channel[int(r[7])]] += 1
+    s = _summary(rep)
+    assert s["observe"]["channel_counts"] == dict(zip(names, tally, strict=True))
+    assert sum(tally) == s["n_steps"] == steps
+
+
 # ---------------------------------------------------------------------------
 # run.stop_rule
 # ---------------------------------------------------------------------------

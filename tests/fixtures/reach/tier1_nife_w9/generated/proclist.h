@@ -73,4 +73,40 @@ extern const ApplyFn *const pylatkmc_apply_table;
 void touchup_a(const struct Lattice *lat, const struct State *st,
                struct AvailSites *as, int site);
 
+/* Observation channels. GENERATED from each Process's `channel` label
+ * (hops: <family_id>_<mover>, dissolution: dissolution_<mover>, otherwise the
+ * family_id; always a C identifier): one channel per distinct label, numbered in
+ * sorted label order. Read only by runtime/src/core/observe.c in
+ * PYLATKMC_OBSERVE builds, which defines PYLATKMC_OBSERVE_TABLES before
+ * including this header; every other translation unit skips the block, so
+ * builds without the option are unchanged. pylatkmc_proc_channel[p] is the
+ * channel of Process p; PYLATKMC_N_PROC_CHANNELS must equal pylatkmc_n_procs. */
+#ifdef PYLATKMC_OBSERVE_TABLES
+#define PYLATKMC_N_CHANNELS 3
+#define PYLATKMC_N_PROC_CHANNELS 318
+static const char *const pylatkmc_channel_names[3] = {
+    "dissolution_fe",
+    "hop_fe_fe",
+    "hop_ni_ni",
+};
+static const uint16_t pylatkmc_proc_channel[318] = {
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
+    2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+#endif /* PYLATKMC_OBSERVE_TABLES */
+
 #endif /* PYLATKMC_PROCLIST_H */
