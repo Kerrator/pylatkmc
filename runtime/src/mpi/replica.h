@@ -16,6 +16,7 @@ typedef struct {
     uint64_t motif_counts[8];
     uint64_t direction_counts[5];
     uint64_t n_dissolution;          /* electrochemical dissolution events applied */
+    uint64_t n_detached_removed[4];  /* SP_COUNT; atoms removed as detached, per species */
 } ReplicaStats;
 
 typedef struct {

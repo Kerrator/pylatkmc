@@ -12,6 +12,53 @@ All notable changes to pylatkmc are documented here, following
   `PYLATKMC_REPLAY_ORDER` preserves seeded full-rebuild draws.
   `PYLATKMC_INCREMENTAL_ORACLE` checks enrolments and total rate against a full scan.
 
+- **Hop landing-site gate (spec option, off by default).** New
+  `rate_data.hop_min_final_coordination = m` (strict int 0..11, default 0).
+  With m > 0, a hop fires only if its mover keeps >= m occupied 1NN at the
+  landing site, not counting its own origin. Each hop Process gets
+  `ShellCondition(NC_ANCHOR, "1nn", "Occupied", count >= m+1)` for 1NN
+  directions, or `>= m` for 2NN directions. Without the gate, atoms hop to
+  sites with no occupied neighbour and freeze there (no Process for nv1 = 12).
+  - IR: `ShellCondition.op` is `"eq"` (the default, left out on serialisation)
+    or `"ge"` (only at `NC_ANCHOR`, only with count >= 1). `"Occupied"` is a
+    reserved pseudo-species: present non-Vacant 1NN, never the void species
+    255. A spec species with that name is rejected.
+  - Codegen computes the anchor's occupied count once per `case SP_VACANT`
+    and guards one hop subtree per threshold. Only `ge` triples are hoisted,
+    so with the gate off all three models regenerate byte-identical.
+  - `translate_all`, `translate_simple_hop_family` and
+    `_emit_simple_2action_hop` gain `min_final_coordination=`. With m > 0 an
+    unknown bucket axis raises. `proclist.h` defines
+    `PYLATKMC_HOP_MIN_FINAL_COORDINATION` only when every emitted hop is
+    gated. `pylatkmc-gen build` and `info` print the gate, and `processes`
+    honours it. Out-of-repo generators must pass the keyword and the Process
+    list (`_build_proclist_h(spec, procs)`) themselves.
+  - `kmc_run` prints one stderr warning (once per rank) when
+    `physics.detached_removal_every > 0` on a binary without the macro.
+  - The gate protects only the mover. A gated hop can still strand a
+    bystander, and dissolution can strand atoms, so detached removal on a
+    gated model cleans up rare events; it is not guaranteed to remove 0.
+    Gated runs change the kinetics and do not reproduce ungated trajectories.
+    On models with 2NN hops the enrolment order changes as well.
+  - Tests: `test_processes.py`, `test_spec_load.py`, `test_decision_tree.py`,
+    `test_translator.py`, `test_codegen_hop_gate.py`,
+    `test_hop_gate_runtime.py` (ctypes enrolment against a test-only runtime
+    pre-check oracle) and `test_detached_removal.py`.
+- **Detached-atom removal (runtime option, off by default).** New `input.ini` key
+  `physics.detached_removal_every = K`. Every K steps, after the step's event and
+  before its sample output, atoms not connected by occupied 1NN links to the bottom
+  layer (`layer_index == 0`) are set to Vacant: single atoms and floating clusters,
+  every species (`runtime/src/core/detach.c`). No change to time, step or the RNG.
+  - Counted per species, separately from `n_dissolution`. Only when the option is on:
+    `summary.json` gains `n_detached_removed` and `n_detached_removed_Ni/_Fe/_Cr`,
+    `pykmc.out` gains trailing columns `n_det_Ni n_det_Fe n_det_Cr`, and
+    `aggregate_summary.json` gains `total_detached_removed` and a per-replica
+    `n_detached_removed`.
+  - With the option on, the vacancy list is sized to `n_sites`, so
+    `max_dissolution_events` no longer caps dissolution.
+  - With the key absent or `0`, every output file is byte-identical to before.
+  - No codegen change. Tests: `test_state_remove_detached.py` (ctypes) and
+    `test_detached_removal.py` (build+run on `ni_dissolution_demo`).
 - **Electrochemical dissolution events (Erlebacher/MESOSIM).** A new analytical,
   non-conservative event type: a surface atom leaves the lattice (its site
   becomes `Vacant`) with the coordination- and potential-dependent rate

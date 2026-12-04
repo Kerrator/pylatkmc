@@ -47,6 +47,9 @@ def cmd_info(args: argparse.Namespace) -> int:
     print(f"T / k0:          {spec.rate_data.temperature_K} K, {spec.rate_data.k0_Hz:.2e} Hz")
     if spec.rate_data.family_table is not None:
         print(f"family_table:    {spec.rate_data.family_table}")
+    m = spec.rate_data.hop_min_final_coordination
+    if m > 0:
+        print(f"hop gate:        hop_min_final_coordination = {m}")
     return 0
 
 
@@ -93,6 +96,7 @@ def cmd_processes(args: argparse.Namespace) -> int:
         style=spec.rate_data.prefactor_style,
         on_scatter_warn=scatter_warnings.append,
         on_unknown_family=unknown_families.append,
+        min_final_coordination=spec.rate_data.hop_min_final_coordination,
     )
 
     cov = prefactor_coverage(rows, style=spec.rate_data.prefactor_style)

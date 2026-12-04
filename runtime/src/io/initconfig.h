@@ -34,7 +34,12 @@
  * initial vacancy count. Conservative hop/exchange events keep n_vac constant,
  * but non-conservative dissolution events grow it by +1 each; pass the run's
  * max_dissolution_events here so state_apply_actions doesn't reject dissolutions
- * once n_vac would exceed n_vac_max. A small default slack is always applied. */
+ * once n_vac would exceed n_vac_max. A small default slack is always applied.
+ *
+ * Passing INITCONFIG_VAC_CAPACITY_ALL instead sizes the list to n_sites (every
+ * site may become vacant); detached-atom removal uses this. */
+#define INITCONFIG_VAC_CAPACITY_ALL INT32_MAX
+
 int initconfig_load(const char *path, Lattice *lat_out, State *st_out,
                     int32_t extra_vac_capacity);
 

@@ -131,6 +131,13 @@ class RateData(BaseModel):
     temperature_K: float = Field(gt=0.0)
     k0_Hz: float = Field(gt=0.0)  # global prefactor; also the per-family HTST fallback
     prefactor_style: Literal["constant", "htst"] = "constant"
+    # Hop landing-site gate m (0 = off, the default): a hop may fire only if the
+    # mover keeps >= m occupied 1NN at the landing site, excluding its own origin.
+    # Passed to translator.translate_all(min_final_coordination=m). NOTE: this
+    # model does not forbid extra keys, so a misspelt key is silently ignored;
+    # `pylatkmc-gen build` prints one line confirming the gate when m > 0.
+    # strict: a TOML bool/string/float (true, "1", 1.0) is rejected, not coerced.
+    hop_min_final_coordination: int = Field(default=0, ge=0, le=11, strict=True)
 
     @field_validator("primary", "family_table", "fallback_scalar")
     @classmethod
@@ -207,6 +214,15 @@ class ModelSpec(BaseModel):
             )
         if len(set(v)) != len(v):
             raise ValueError(f"duplicate species in list: {v}")
+        # "Occupied" is the reserved ShellCondition pseudo-species (any
+        # non-Vacant neighbour; pylatkmc.processes.OCCUPIED). A real species of
+        # that name (any case) would collide with it in the generated C.
+        reserved = [s for s in v if s.lower() == "occupied"]
+        if reserved:
+            raise ValueError(
+                f"species name {reserved[0]!r} is reserved (the 'Occupied' "
+                f"ShellCondition pseudo-species); rename it"
+            )
         return v
 
     @model_validator(mode="after")

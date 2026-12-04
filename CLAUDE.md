@@ -72,12 +72,35 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   emitter change that alters output requires regenerating **every** model's proclist and committing
   it. Every model regenerates from its vendored `data/` table, so there is no excuse for a
   partial set.
-- **`ShellCondition` is an exact-count gate with a `-1` sentinel.** A coord that resolves to an
-  absent/stub site leaves the count at `-1`, which matches no count (incl. 0), so the Process
-  **silently never fires** — looks like "rate too low," not "gate never matched."
+- **`ShellCondition` (default `op='eq'`) is an exact-count gate with a `-1` sentinel.** A coord
+  that resolves to an absent/stub site leaves the count at `-1`, which matches no count (incl. 0),
+  so the Process **silently never fires** — looks like "rate too low," not "gate never matched."
 - **`coord_table` absent-neighbour sentinel is `n_sites`, NOT `-1`** (and `species[n_sites]=255`
   makes void reads a no-op). Three docstrings still say `-1` (`lattice.h`, `coord_codes.h`) — they
   are wrong; **don't** change the sentinel to match them (→ out-of-bounds / corruption).
+- **Hops ignore the landing site unless the gate is on.** `rate_data.hop_min_final_coordination =
+  m` (strict int 0..11, **default 0 = off**; every in-repo model is off) gives each hop one
+  `ShellCondition(NC_ANCHOR, 1nn, "Occupied", op='ge')` at `>= m+1` (1NN direction) or `>= m`
+  (2NN): the mover keeps >= m occupied 1NN at the landing site, excluding its origin. Ungated,
+  atoms hop onto sites with 0 occupied neighbours and freeze there. `RateData` accepts unknown keys,
+  so a misspelt key is silently ignored; trust `build`'s `hop landing-site gate ON` line. The gate
+  protects **only the mover**: a hop can still strand a bystander that rested on the mover alone,
+  and dissolution can strand atoms.
+- **`op='ge'` exists only at `NC_ANCHOR` with `count >= 1`** (validator-enforced, so a lower bound
+  never meets the `-1` sentinel). **`"Occupied"` is a reserved pseudo-species** (rejected as a spec
+  species, any case): present non-Vacant 1NN, counted over the CSR with `_sp < SP_COUNT`, so the
+  255 void never counts as support; never count it through `coord_table` lookups. **Only `ge`
+  triples are hoisted** (once per `case SP_VACANT`); `eq` gates keep the leaf path, which is why
+  ungated proclists stay byte-identical. Don't hoist `eq` gates.
+- **`PYLATKMC_HOP_MIN_FINAL_COORDINATION` in `proclist.h` is the only record that a binary is
+  gated.** It is derived from the emitted Processes (minimum over hops; absent if any hop is
+  ungated), not from the spec. Out-of-repo generators (`auag_generate.py`, `tier1_generate.py`) must
+  pass `min_final_coordination=` themselves **and** call `_build_proclist_h(spec, procs)`;
+  `_build_proclist_h(spec)` alone emits no macro.
+- **Detached removal (`physics.detached_removal_every = K > 0`) evaporates the slab on an ungated
+  model**: each check deletes the refilled dust population, substrate included. `kmc_run` warns on
+  stderr (once per rank) when K > 0 and the macro is absent; the run itself is unchanged. On a
+  gated model removal cleans up rare bystander/dissolution strandings; 0 is not guaranteed.
 - **Dissolution under-budgeting silently caps events.** The vac list is fixed-size
   (`n_vac_initial + max(max_dissolution_events, 4)`); past the cap, `state_apply_actions` returns
   `-EINVAL` and no-ops, but the discarded return + unconditional `n_dissolution++` + advancing

@@ -39,6 +39,16 @@
  * (PYLATKMC_INCREMENTAL_ORACLE) compare with a separate full rebuild after 5,
  * before the RNG draws, and stop on a mismatch.
  *
+ * kmc_run then, only if detached_removal_every = K > 0 and step % K == 0,
+ * calls state_remove_detached (detach.c) before the step's sample output.
+ * No time, step or RNG change; the next kmc_step_once picks the new
+ * vacancies up, so no rate refresh is needed: in its full rescan (stage 1),
+ * or, in incremental builds, from the changed-site set that the removals
+ * fill through state_apply_actions.
+ * With K > 0 on a model generated without the hop landing-site gate (no
+ * PYLATKMC_HOP_MIN_FINAL_COORDINATION in proclist.h), kmc_run prints one
+ * stderr warning at its start; the run itself is unchanged.
+ *
  * The generated `proclist.c` provides:
  *   - touchup_a() — the decision tree
  *   - apply_table[] — dispatch from proc id to apply function
@@ -55,6 +65,7 @@
 
 #include "../io/xyz_writer.h"
 #include "../io/pykmc_out.h"
+#include "detach.h"
 
 /* The generated proclist.h declares apply_table, rate_table, touchup_a,
  * pylatkmc_n_procs, etc. */
@@ -142,7 +153,8 @@ int kmc_step_once(KmcContext *ctx,
     } else {
         incremental_update(ctx->inc, ctx->lat, ctx->st, ctx->as, ctx->af);
     }
-    /* The next step will consume changes from the event about to run. */
+    /* Consumed. The set now collects this step's event and the detached
+     * removal that may follow it. */
     changed_sites_clear(ctx->st->changed);
 #else
     /* 1. Rescan the active set. */
@@ -212,6 +224,17 @@ int kmc_run(KmcContext *ctx)
     if (!ctx || !ctx->cfg) return -EINVAL;
     const KmcRunConfig *cfg = ctx->cfg;
 
+#ifndef PYLATKMC_HOP_MIN_FINAL_COORDINATION
+    /* proclist.h defines this macro only when every hop carries the landing-
+     * site gate (spec rate_data.hop_min_final_coordination > 0). Without it,
+     * hops land atoms with no occupied neighbour and removal deletes them. */
+    if (cfg->detached_removal_every > 0)
+        fprintf(stderr,
+            "[kmc] warning: detached removal on an ungated model evaporates the slab; "
+            "set rate_data.hop_min_final_coordination = 1 in the model spec and "
+            "regenerate (proclist.h then defines PYLATKMC_HOP_MIN_FINAL_COORDINATION)\n");
+#endif
+
     XyzWriter       xyz = {0};
     PykmcOutWriter  out_log = {0};
     int rc;
@@ -224,7 +247,7 @@ int kmc_run(KmcContext *ctx)
         }
     }
     if (cfg->log_path && cfg->log_path[0]) {
-        rc = pykmc_out_open(&out_log, cfg->log_path);
+        rc = pykmc_out_open(&out_log, cfg->log_path, cfg->detached_removal_every > 0);
         if (rc != 0) {
             fprintf(stderr, "kmc_run: pykmc_out_open(%s) failed: %d\n", cfg->log_path, rc);
             xyz_close(&xyz);
@@ -250,6 +273,20 @@ int kmc_run(KmcContext *ctx)
         }
         if (step_rc != 0) { last_rc = step_rc; break; }
 
+        if (cfg->detached_removal_every > 0
+            && (ctx->st->step % cfg->detached_removal_every) == 0) {
+            int32_t n_removed = state_remove_detached(ctx->st, ctx->lat,
+                                                      ctx->detach_queue,
+                                                      ctx->detach_seen,
+                                                      ctx->st->n_detached_removed);
+            if (n_removed < 0) {
+                fprintf(stderr, "kmc_run: detached removal failed at step %llu: %d\n",
+                        (unsigned long long)ctx->st->step, (int)n_removed);
+                last_rc = (int)n_removed;
+                break;
+            }
+        }
+
         if (cfg->sample_every > 0 && (ctx->st->step % cfg->sample_every) == 0) {
             if (xyz.fp) xyz_write_frame(&xyz, ctx->st);
             if (out_log.fp) {
@@ -263,7 +300,9 @@ int kmc_run(KmcContext *ctx)
                                      ctx->st->n_vac,
                                      avail_sites_r_tot(ctx->as),
                                      k_event, Ea_eV,
-                                     proc_done, site_done);
+                                     proc_done, site_done,
+                                     (cfg->detached_removal_every > 0)
+                                         ? ctx->st->n_detached_removed : NULL);
             }
         }
     }
