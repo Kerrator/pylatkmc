@@ -4,7 +4,7 @@ Exposed as `pylatkmc-gen` via the pyproject.toml [project.scripts] table.
 
 Usage:
     pylatkmc-gen build <spec.kmcspec.toml>      # render proclist.{c,h} into generated/
-    pylatkmc-gen info  <spec.kmcspec.toml>      # print spec axes / paths
+    pylatkmc-gen info  <spec.kmcspec.toml>      # print spec axes / paths / channels
     pylatkmc-gen processes <spec.kmcspec.toml>  # translate catalogue → Processes (read-only summary)
     pylatkmc-gen clean <spec.kmcspec.toml>      # rm -rf generated/
 """
@@ -14,10 +14,12 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 
 from pylatkmc import load
-from pylatkmc.codegen import generate
+from pylatkmc.codegen import build_processes, channel_table, generate
+from pylatkmc.spec import ModelSpec
 
 
 def _resolve_generated_dir(spec_path: Path) -> Path:
@@ -59,7 +61,22 @@ def cmd_info(args: argparse.Namespace) -> int:
             f"dissolution:     nu_E {d.nu_E_Hz:.2e} Hz, n in "
             f"[{d.min_coordination}, {d.max_coordination}], rate_law {law}"
         )
+    _print_channels(spec, spec_path)
     return 0
+
+
+def _print_channels(spec: ModelSpec, spec_path: Path) -> None:
+    """The observation channels `build` would emit into proclist.h, by ID."""
+    try:
+        processes = build_processes(spec, spec_path, log=lambda _msg: None)
+    except (OSError, ValueError) as exc:
+        print(f"channels:        unavailable ({exc})")
+        return
+    names, ids = channel_table(processes)
+    per_channel = Counter(ids)
+    print(f"channels:        {len(names)}")
+    for i, name in enumerate(names):
+        print(f"  {i:>3}  {name:42s} {per_channel[i]:>6} Processes")
 
 
 def cmd_processes(args: argparse.Namespace) -> int:
@@ -70,8 +87,6 @@ def cmd_processes(args: argparse.Namespace) -> int:
     themselves are NOT written to disk by this command (that's `build`
     in v2). This is a read-only inspection tool.
     """
-    from collections import Counter
-
     from .loader import load
     from .translator import (
         _ADATOM_GATED_FAMILIES,

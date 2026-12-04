@@ -55,7 +55,7 @@ import csv
 import itertools
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -349,6 +349,38 @@ def _safe_name(*parts: str) -> str:
     return cleaned
 
 
+def observation_channel(family_id: str, mover_species: str) -> str:
+    """The default observation channel of a Process that moves
+    ``mover_species``: ``f"{family_id}_{mover_species.lower()}"`` (hops:
+    ``bulk_1NN_inplane_ni``; dissolution: ``dissolution_fe``). Characters
+    outside ``[A-Za-z0-9_]`` become ``_`` and a leading digit gets a ``_``
+    prefix, so the label is always a C identifier. Deterministic: no hashing."""
+    raw = f"{family_id}_{mover_species.lower()}"
+    cleaned = re.sub(r"[^A-Za-z0-9_]", "_", raw)
+    return "_" + cleaned if cleaned[0].isdigit() else cleaned
+
+
+def observation_channel_collisions(processes: Iterable[Process]) -> dict[str, list[str]]:
+    """Default channels that distinct (family_id, mover) pairs share.
+
+    ``observation_channel`` is many-to-one (``a-b`` and ``a.b`` both become
+    ``a_b``, ``Ni`` and ``NI`` both ``ni``), so two families could merge into
+    one channel without a word. A Process counts here only if its label is the
+    default for its own family and mover (the species its actions vacate); an
+    explicit label shared on purpose is not a collision. Returns
+    ``{channel: sorted "family_id/mover" sources}`` for every channel with more
+    than one source; empty when there is none."""
+    sources: dict[str, set[str]] = {}
+    for p in processes:
+        movers = {a.before for a in p.actions if a.after == "Vacant"}
+        if len(movers) != 1:
+            continue
+        (mover,) = movers
+        if p.channel == observation_channel(p.family_id, mover):
+            sources.setdefault(p.channel, set()).add(f"{p.family_id}/{mover}")
+    return {ch: sorted(src) for ch, src in sorted(sources.items()) if len(src) > 1}
+
+
 def _direction_label(d: CoordOffset) -> str:
     """Stable label for a CoordOffset, used in Process names.
     With the NeighbourCode IR this is just the code name lower-cased and
@@ -478,6 +510,7 @@ def _emit_simple_2action_hop(
     return Process(
         name=_safe_name(family_id, bucket_id, _direction_label(direction), mover_species),
         family_id=family_id,
+        channel=observation_channel(family_id, mover_species),
         Ea_eV=Ea_eV,
         rate_constant=float(rate_Hz),
         prefactor_Hz=(float(prefactor_Hz) if prefactor_Hz is not None else None),
@@ -626,6 +659,7 @@ def _emit_dissolution_process(
     return Process(
         name=_safe_name("dissolution", mover_species, label),
         family_id="dissolution",
+        channel=observation_channel("dissolution", mover_species),
         Ea_eV=Ea,
         rate_constant=float(rate),
         prefactor_Hz=float(params.nu_E_Hz),

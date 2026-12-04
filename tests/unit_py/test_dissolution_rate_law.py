@@ -50,7 +50,9 @@ DISS_DEMO_SPEC = DISS_DEMO_DIR / "ni_dissolution_demo.kmcspec.toml"
 # below covers the default law end to end). The header depends only on the
 # spec name, kB, the gate and the rate law, so these move only on an
 # INTENTIONAL template change; re-baseline from a regeneration and say so in
-# the commit.
+# the commit. Both are hashed without the observation channel table
+# (_without_channel_block), which the observe hooks append at the end of the
+# header; it holds only channel metadata read by PYLATKMC_OBSERVE builds.
 #   default: the pre-rate_law header (pylatkmc 5cf8fb5 and 42a5378 emit it).
 #   tafel_ceiling (ceiling 1e13): the proclist.h that the original rate-law
 #   commit 6db9eb6 (origin/SK_dissolution_rate_law, the Pub 3 A12 pin) emits.
@@ -156,6 +158,19 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+_CHANNEL_BLOCK_START = b"/* Observation channels. GENERATED"
+_CHANNEL_BLOCK_END = b"#endif /* PYLATKMC_OBSERVE_TABLES */\n\n"
+
+
+def _without_channel_block(h: bytes) -> bytes:
+    """proclist.h minus the observation channel table (observe-only metadata
+    appended after the rate-law slots), so the header goldens keep matching
+    the pre-observe headers they were taken from."""
+    start, end = h.index(_CHANNEL_BLOCK_START), h.index(_CHANNEL_BLOCK_END)
+    assert h.count(_CHANNEL_BLOCK_START) == 1 and start < end
+    return h[:start] + h[end + len(_CHANNEL_BLOCK_END) :]
+
+
 # --------------------------------------------------------------------------
 # Validator + loader
 # --------------------------------------------------------------------------
@@ -259,7 +274,9 @@ def test_tafel_ceiling_codegen_warns_about_the_prefactor_override(
 
 def test_default_law_header_matches_pre_rate_law_golden(tmp_path: Path) -> None:
     _, h = _generate(tmp_path / "default")
-    assert _sha(h) == GOLDEN_DEFAULT_H_SHA256, "default-law proclist.h drifted"
+    assert _sha(_without_channel_block(h)) == GOLDEN_DEFAULT_H_SHA256, (
+        "default-law proclist.h drifted"
+    )
 
 
 def test_explicit_clamped_is_byte_identical_to_omitted(tmp_path: Path) -> None:
@@ -302,7 +319,7 @@ def test_tafel_ceiling_header_matches_6db9eb6_golden(tmp_path: Path) -> None:
     """At m = 0 the slot-based emission reproduces 6db9eb6's tafel_ceiling
     proclist.h. Only the header: A12 rebuilds still need 6db9eb6."""
     _, h = _generate(tmp_path / "tafel", _TAFEL_LINES)
-    assert _sha(h) == GOLDEN_TAFEL_CEILING_H_SHA256
+    assert _sha(_without_channel_block(h)) == GOLDEN_TAFEL_CEILING_H_SHA256
 
 
 _GATE_DEFINE = "#define PYLATKMC_HOP_MIN_FINAL_COORDINATION 1\n"

@@ -49,9 +49,12 @@ def _ni_example_processes(m: int):
 def test_header_without_gate_is_byte_identical_to_committed() -> None:
     spec, procs = _ni_example_processes(0)
     committed = (NI_EXAMPLE.parent / "generated" / "proclist.h").read_text()
-    assert _build_proclist_h(spec) == committed
     assert _build_proclist_h(spec, procs) == committed
     assert MACRO not in committed
+    # Without the Process list there is no gate macro and no observation
+    # channel table; the header is otherwise the committed one.
+    channels = committed[committed.index("/* Observation channels.") : committed.rindex("#endif")]
+    assert _build_proclist_h(spec) == committed.replace(channels, "")
 
 
 @pytest.mark.parametrize("m", [1, 3])

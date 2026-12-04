@@ -34,6 +34,8 @@ files and templates are scheduled for deletion in M-D.2.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +52,7 @@ from pylatkmc.spec import DissolutionSpec, ModelSpec
 from pylatkmc.translator import (
     landing_gate_threshold,
     load_family_rate_table,
+    observation_channel_collisions,
     translate_all,
     translate_dissolution_family,
 )
@@ -216,7 +219,7 @@ extern const ApplyFn *const pylatkmc_apply_table;
 void touchup_a(const struct Lattice *lat, const struct State *st,
                struct AvailSites *as, int site);
 
-#endif /* PYLATKMC_PROCLIST_H */
+{channel_block}#endif /* PYLATKMC_PROCLIST_H */
 """
 
 
@@ -383,6 +386,29 @@ _TAFEL_CEILING_BLOCK = """\
 """
 
 
+_CHANNEL_BLOCK = """\
+/* Observation channels. GENERATED from each Process's `channel` label
+ * (hops: <family_id>_<mover>, dissolution: dissolution_<mover>, otherwise the
+ * family_id; always a C identifier): one channel per distinct label, numbered in
+ * sorted label order. Read only by runtime/src/core/observe.c in
+ * PYLATKMC_OBSERVE builds, which defines PYLATKMC_OBSERVE_TABLES before
+ * including this header; every other translation unit skips the block, so
+ * builds without the option are unchanged. pylatkmc_proc_channel[p] is the
+ * channel of Process p; PYLATKMC_N_PROC_CHANNELS must equal pylatkmc_n_procs. */
+#ifdef PYLATKMC_OBSERVE_TABLES
+#define PYLATKMC_N_CHANNELS {n_channels}
+#define PYLATKMC_N_PROC_CHANNELS {n_procs}
+static const char *const pylatkmc_channel_names[{names_len}] = {{
+{names}
+}};
+static const uint16_t pylatkmc_proc_channel[{procs_len}] = {{
+{proc_channel}
+}};
+#endif /* PYLATKMC_OBSERVE_TABLES */
+
+"""
+
+
 def _ceiling_override_warning(d: DissolutionSpec) -> str:
     """The codegen warning for a ``tafel_ceiling`` spec: the spec validator
     checked ``ceiling_Hz > nu_E_Hz``, but the runtime override
@@ -424,17 +450,65 @@ def _rate_law_slots(spec: ModelSpec) -> dict[str, str]:
     }
 
 
+def channel_table(processes: list[Process]) -> tuple[list[str], list[int]]:
+    """(channel names, channel id of each Process). IDs index the sorted
+    distinct labels, so they depend only on the label set, never on hashing
+    or on the order of `processes`."""
+    names = sorted({p.channel for p in processes})
+    index = {name: i for i, name in enumerate(names)}
+    return names, [index[p.channel] for p in processes]
+
+
+_C_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def _channel_block(processes: list[Process]) -> str:
+    names, ids = channel_table(processes)
+    # The names go into C string literals unescaped. Process validates the
+    # label, but model_construct / model_copy(update=...) skip validation.
+    bad = [n for n in names if not isinstance(n, str) or not _C_IDENTIFIER.match(n)]
+    if bad:
+        raise ValueError(f"observation channel labels must be C identifiers: {bad!r}")
+    # Sanitising labels into identifiers can merge distinct families' channels.
+    collisions = observation_channel_collisions(processes)
+    if collisions:
+        raise ValueError(
+            "distinct families/movers would share one observation channel after "
+            f"translator.observation_channel made them C identifiers: {collisions!r}; "
+            "rename a family_id or give its Processes an explicit channel"
+        )
+    if len(names) > 0xFFFF:
+        raise ValueError(f"{len(names)} observation channels; the table holds at most 65535")
+    per_line = 20
+    id_lines = [
+        "    " + ", ".join(str(i) for i in ids[k : k + per_line]) + ","
+        for k in range(0, len(ids), per_line)
+    ]
+    return _CHANNEL_BLOCK.format(
+        n_channels=len(names),
+        n_procs=len(ids),
+        # C forbids zero-length arrays; an empty model gets one unused entry.
+        names_len=max(1, len(names)),
+        procs_len=max(1, len(ids)),
+        names="\n".join(f'    "{n}",' for n in names) or '    "",',
+        proc_channel="\n".join(id_lines) or "    0,",
+    )
+
+
 def _build_proclist_h(spec: ModelSpec, processes: list[Process] | None = None) -> str:
     """Render proclist.h. `processes` (the list emitted into proclist.c) decides
-    whether `PYLATKMC_HOP_MIN_FINAL_COORDINATION` is defined; omitted (as in
-    older out-of-repo generators) means no macro, i.e. an ungated model. The
-    dissolution rate law comes from the spec (see `_rate_law_slots`)."""
+    whether `PYLATKMC_HOP_MIN_FINAL_COORDINATION` is defined and fills the
+    observation channel table; omitted (as in older out-of-repo generators)
+    means no macro, i.e. an ungated model, and no channel table, so a
+    PYLATKMC_OBSERVE build of that header fails to compile. The dissolution
+    rate law comes from the spec (see `_rate_law_slots`)."""
     m = _hop_min_final_coordination(processes) if processes else 0
     return _PROCLIST_H_TEMPLATE.format(
         spec_name=spec.name,
         kb_ev_per_k=KB_EV_PER_K,
         hop_gate_block=_HOP_GATE_BLOCK.format(m=m) if m > 0 else "",
         **_rate_law_slots(spec),
+        channel_block=_channel_block(processes) if processes is not None else "",
     )
 
 
@@ -509,6 +583,51 @@ def _build_dissolution_processes(spec: ModelSpec, diss_spec: DissolutionSpec) ->
     )
 
 
+def build_processes(
+    spec: ModelSpec,
+    spec_path: Path | None = None,
+    log: Callable[[str], None] = print,
+) -> list[Process]:
+    """The Processes `generate` emits for `spec`, in emission order: the
+    translated catalogue hops, then the dissolution family if enabled.
+    `log` receives the progress lines `pylatkmc-gen build` prints."""
+    family_csv = _resolve_family_csv(spec, spec_path)
+
+    rows = load_family_rate_table(family_csv)
+    m = spec.rate_data.hop_min_final_coordination
+    processes = translate_all(
+        rows,
+        k0_Hz=spec.rate_data.k0_Hz,
+        T_K=spec.rate_data.temperature_K,
+        style=spec.rate_data.prefactor_style,
+        on_unknown_family=lambda f: log(f"pylatkmc-gen: skipping unknown family {f!r}"),
+        on_gated_family=lambda f, nb, ne: log(
+            f"pylatkmc-gen: skipping gated family {f!r} ({nb} buckets, {ne} catalogue events)"
+        ),
+        min_final_coordination=m,
+    )
+    if m > 0:
+        log(
+            f"pylatkmc-gen: hop landing-site gate ON: rate_data.hop_min_final_coordination = {m} "
+            f"({len(processes)} hop Processes gated; proclist.h defines "
+            f"PYLATKMC_HOP_MIN_FINAL_COORDINATION {_hop_min_final_coordination(processes)})"
+        )
+
+    # Append the analytical electrochemical dissolution family (if enabled).
+    if spec.dissolution is not None and spec.dissolution.enabled:
+        diss = _build_dissolution_processes(spec, spec.dissolution)
+        log(f"pylatkmc-gen: + {len(diss)} dissolution Processes")
+        if spec.dissolution.rate_law != _RATE_LAW_DEFAULT:
+            log(
+                f"pylatkmc-gen: dissolution rate_law = {spec.dissolution.rate_law} "
+                f"(ceiling_Hz = {spec.dissolution.ceiling_Hz!r})"
+            )
+            log(_ceiling_override_warning(spec.dissolution))
+        processes = processes + diss
+
+    return processes
+
+
 def generate(spec: ModelSpec, out_dir: str | Path, spec_path: Path | None = None) -> list[Path]:
     """Render `proclist.c` + `proclist.h` for `spec` and write them to
     `out_dir`. Returns the list of written paths.
@@ -529,39 +648,7 @@ def generate(spec: ModelSpec, out_dir: str | Path, spec_path: Path | None = None
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
 
-    family_csv = _resolve_family_csv(spec, spec_path)
-
-    rows = load_family_rate_table(family_csv)
-    m = spec.rate_data.hop_min_final_coordination
-    processes = translate_all(
-        rows,
-        k0_Hz=spec.rate_data.k0_Hz,
-        T_K=spec.rate_data.temperature_K,
-        style=spec.rate_data.prefactor_style,
-        on_unknown_family=lambda f: print(f"pylatkmc-gen: skipping unknown family {f!r}"),
-        on_gated_family=lambda f, nb, ne: print(
-            f"pylatkmc-gen: skipping gated family {f!r} ({nb} buckets, {ne} catalogue events)"
-        ),
-        min_final_coordination=m,
-    )
-    if m > 0:
-        print(
-            f"pylatkmc-gen: hop landing-site gate ON: rate_data.hop_min_final_coordination = {m} "
-            f"({len(processes)} hop Processes gated; proclist.h defines "
-            f"PYLATKMC_HOP_MIN_FINAL_COORDINATION {_hop_min_final_coordination(processes)})"
-        )
-
-    # Append the analytical electrochemical dissolution family (if enabled).
-    if spec.dissolution is not None and spec.dissolution.enabled:
-        diss = _build_dissolution_processes(spec, spec.dissolution)
-        print(f"pylatkmc-gen: + {len(diss)} dissolution Processes")
-        if spec.dissolution.rate_law != _RATE_LAW_DEFAULT:
-            print(
-                f"pylatkmc-gen: dissolution rate_law = {spec.dissolution.rate_law} "
-                f"(ceiling_Hz = {spec.dissolution.ceiling_Hz!r})"
-            )
-            print(_ceiling_override_warning(spec.dissolution))
-        processes = processes + diss
+    processes = build_processes(spec, spec_path)
 
     written: list[Path] = []
 

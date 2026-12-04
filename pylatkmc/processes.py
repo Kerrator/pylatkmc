@@ -369,6 +369,14 @@ class Process(BaseModel):
         by default — backward-compatible with v0.2.
     bystanders : tuple[Bystander, ...]
         Optional rate-modulating soft counts. Empty = scalar rate.
+    channel : str
+        Observation channel label (a C identifier). Omitted or ``None`` means
+        ``family_id``; the translator's emitters set a per-mover label,
+        ``<family_id>_<mover>`` for hops and ``dissolution_<mover>`` for
+        dissolution (``translator.observation_channel``, mover lower-cased).
+        Codegen numbers the distinct labels in sorted order and emits the
+        table into ``proclist.h`` for the off-by-default observation hooks
+        (PYLATKMC_OBSERVE builds). It never reaches ``proclist.c``.
     """
 
     model_config = _FROZEN
@@ -383,6 +391,16 @@ class Process(BaseModel):
     actions: tuple[Action, ...] = Field(..., min_length=1)
     shell_conditions: tuple[ShellCondition, ...] = ()
     bystanders: tuple[Bystander, ...] = ()
+    # The default is never stored: _default_channel_to_family fills it first.
+    channel: str = Field(default="", min_length=1, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_channel_to_family(cls, data: object) -> object:
+        """An omitted (or None) channel is the Process's family_id."""
+        if isinstance(data, dict) and data.get("channel") is None:
+            return {**data, "channel": data.get("family_id")}
+        return data
 
     @model_validator(mode="after")
     def _validate_action_before_matches_conditions(self) -> Process:
