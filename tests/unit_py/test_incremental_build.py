@@ -40,10 +40,10 @@ from ._incremental_helpers import (
 )
 
 ON = "-DPYLATKMC_INCREMENTAL=ON"
-# SK_detached_removal's tip (f1d7fcd): the hop landing-site gate and detached
-# removal without the incremental package; the second parent of the gate's merge
-# into main, so every clone of this line has it.
-BASE_BEFORE_PACKAGE = "f1d7fcd285b5e558a816119a409540bbd55532f2"
+# The hop landing-site gate and detached removal without the incremental
+# package: SK_detached_removal's tip (f1d7fcd) plus the T10 removal-warning
+# fix, merged into this line, so every clone of it has the commit.
+BASE_BEFORE_PACKAGE = "892652ab7e9a821300443536edf03bb427ff7ba7"
 
 
 def _sha256(path: Path) -> str:
