@@ -138,6 +138,11 @@ def _build_libstate(
     lib.pylatkmc_test_free_state.argtypes = [ctypes.c_void_p]
     lib.pylatkmc_test_state_n_vac.restype = ctypes.c_int32
     lib.pylatkmc_test_state_n_vac.argtypes = [ctypes.c_void_p]
+    lib.pylatkmc_test_state_size.restype = ctypes.c_size_t
+    lib.pylatkmc_test_state_size.argtypes = []
+    lib.pylatkmc_test_state_last_apply_rc_offset.restype = ctypes.c_size_t
+    lib.pylatkmc_test_state_last_apply_rc_offset.argtypes = []
+    lib.incremental = incremental  # picks the State mirror
 
     return lib
 
@@ -200,34 +205,17 @@ class _State:
     #   uint64_t  n_dissolution;
     #   uint64_t  n_detached_removed[4];
     #   ChangedSites *changed;   (PYLATKMC_INCREMENTAL builds only)
+    #   int32_t   last_apply_rc;
     #
-    # We use a Structure to mirror this. uintptr_t for pointer fields keeps
-    # the layout valid on both 32- and 64-bit ABIs (we run 64-bit, so void*).
+    # We use a Structure to mirror this, one per build config
+    # (test_state_mirror_matches_the_c_layout checks both).
 
     @staticmethod
-    def _struct_class():
-        class _CState(ctypes.Structure):
-            _fields_ = [
-                ("species", ctypes.c_void_p),
-                ("vac_list", ctypes.c_void_p),
-                ("vac_idx_of", ctypes.c_void_p),
-                ("n_vac", ctypes.c_int32),
-                ("n_vac_max", ctypes.c_int32),
-                ("time_s", ctypes.c_double),
-                ("step", ctypes.c_uint64),
-                ("unwrapped_xyz", ctypes.c_void_p),
-                ("motif_counts", ctypes.c_uint64 * 8),
-                ("direction_counts", ctypes.c_uint64 * 5),
-                ("n_dissolution", ctypes.c_uint64),
-                ("n_detached_removed", ctypes.c_uint64 * 4),
-                # Read only from a -DPYLATKMC_INCREMENTAL library.
-                ("changed", ctypes.c_void_p),
-            ]
-
-        return _CState
+    def _struct_class(incremental: bool):
+        return _CStateIncremental if incremental else _CState
 
     def _view(self):
-        return self._struct_class().from_address(self.h)
+        return self._struct_class(self.lib.incremental).from_address(self.h)
 
     @property
     def n_vac(self) -> int:
@@ -247,6 +235,63 @@ class _State:
         v = self._view()
         ptr = ctypes.cast(v.vac_idx_of, ctypes.POINTER(ctypes.c_int32))
         return [int(ptr[s]) for s in range(self.n_sites)]
+
+
+_STATE_PREFIX = [
+    ("species", ctypes.c_void_p),
+    ("vac_list", ctypes.c_void_p),
+    ("vac_idx_of", ctypes.c_void_p),
+    ("n_vac", ctypes.c_int32),
+    ("n_vac_max", ctypes.c_int32),
+    ("time_s", ctypes.c_double),
+    ("step", ctypes.c_uint64),
+    ("unwrapped_xyz", ctypes.c_void_p),
+    ("motif_counts", ctypes.c_uint64 * 8),
+    ("direction_counts", ctypes.c_uint64 * 5),
+    ("n_dissolution", ctypes.c_uint64),
+    ("n_detached_removed", ctypes.c_uint64 * 4),
+]
+
+
+class _CState(ctypes.Structure):
+    """State in a default (incremental-off) build."""
+
+    _fields_ = [*_STATE_PREFIX, ("last_apply_rc", ctypes.c_int32)]
+
+
+class _CStateIncremental(ctypes.Structure):
+    """State in a -DPYLATKMC_INCREMENTAL build."""
+
+    _fields_ = [
+        *_STATE_PREFIX,
+        ("changed", ctypes.c_void_p),
+        ("last_apply_rc", ctypes.c_int32),
+    ]
+
+
+@pytest.mark.parametrize("lib_name", ["libstate", "libstate_incremental"])
+def test_state_mirror_matches_the_c_layout(lib_name: str, request: pytest.FixtureRequest) -> None:
+    lib = request.getfixturevalue(lib_name)
+    mirror = _State._struct_class(lib.incremental)
+    assert ctypes.sizeof(mirror) == lib.pylatkmc_test_state_size()
+    assert mirror.last_apply_rc.offset == lib.pylatkmc_test_state_last_apply_rc_offset()
+
+
+@pytest.mark.parametrize("lib_name", ["libstate", "libstate_incremental"])
+def test_last_apply_rc_records_every_return_code(
+    lib_name: str, request: pytest.FixtureRequest
+) -> None:
+    """kmc.c reads it to learn that the generated apply function was rejected."""
+    lib = request.getfixturevalue(lib_name)
+    species = [SP_NI] * 6
+    species[3] = SP_VACANT
+    with _State(lib, 6, 4, species, [3]) as st:
+        assert st._view().last_apply_rc == 0
+        assert _apply(lib, st, [(1, SP_VACANT, SP_NI)]) == EINVAL
+        assert st._view().last_apply_rc == EINVAL
+        assert _apply(lib, st, [(3, SP_VACANT, SP_NI), (1, SP_NI, SP_VACANT)]) == 0
+        assert st._view().last_apply_rc == 0
+        assert st.species_array()[1] == SP_VACANT
 
 
 def _changed(st: _State) -> list[int]:

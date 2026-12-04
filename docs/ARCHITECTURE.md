@@ -182,12 +182,19 @@ int kmc_step_once(KmcContext *ctx,
     double r_tot = avail_sites_r_tot(ctx->as);
     if (r_tot <= 0.0) return -ENODATA;
 
-    double r1, r2;
-    rng_next2(ctx->rng, &r1, &r2);
-    double dt = -log(r2) / r_tot;
+    double dt = 0.0;
     int32_t proc, site;
-    avail_sites_select(ctx->as, r1 * r_tot, &proc, &site);
-    apply_event(ctx, proc, site);                // dispatches via apply_table[proc]
+    for (;;) {
+        double r1, r2;
+        rng_next2(ctx->rng, &r1, &r2);
+        dt += -log(r2) / r_tot;                        // every draw's wait counts
+        avail_sites_select(ctx->as, r1 * r_tot, &proc, &site);
+        if (apply_event(ctx, proc, site) == 0) break;  // dispatches via apply_table[proc]
+        avail_sites_del(ctx->as, proc, site);          // rejected: redraw without it
+        avail_sites_refresh_cum_rates(ctx->as);
+        r_tot = avail_sites_r_tot(ctx->as);
+        if (r_tot <= 0.0) return -ENODATA;
+    }
 
     ctx->st->time_s += dt;
     ctx->st->step   += 1;

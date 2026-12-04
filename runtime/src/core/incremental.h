@@ -29,7 +29,9 @@
  * That leaves the same (process, site) pairs as a full rebuild; their order
  * within a process may differ. PYLATKMC_REPLAY_ORDER restores the full-rebuild
  * traversal order for the selected process. Species updates must go through
- * state_apply_actions or state_swap_vacancy to reach the update list.
+ * state_apply_actions or state_swap_vacancy to reach the update list. A draw
+ * that kmc_step_once rejects and deletes from the live table must go through
+ * incremental_reject.
  *
  * The functions exist only in incremental builds. */
 
@@ -64,8 +66,17 @@ void incremental_update(Incremental *inc, const Lattice *lat, const State *st,
  * *out at them, each once, ascending. */
 int32_t incremental_inverse_reach(const Incremental *inc, int32_t site, const int32_t **out);
 
+/* kmc_step_once rejected the draw (proc, site) and deleted it from the live
+ * table for the rest of the step. A full rebuild enrols it again next step;
+ * here, adding `site` to st->changed makes the next update re-match its anchor.
+ * With PYLATKMC_REPLAY_ORDER the deletion is also logged until the next
+ * update, so this step's later draws see the full rebuild's swap-last order.
+ * Returns 0; -ENOMEM if the log cannot grow; -EINVAL on bad args. */
+int incremental_reject(Incremental *inc, State *st, int32_t proc, int32_t site);
+
 #ifdef PYLATKMC_REPLAY_ORDER
-/* Remap the unordered selection to the same slot in the legacy traversal. */
+/* Remap the unordered selection to the same slot in the legacy traversal,
+ * after replaying this step's rejected deletions of `proc` on that order. */
 int incremental_replay_site(Incremental *inc, const Lattice *lat, const State *st,
                             const ActiveFilter *af, const AvailSites *as,
                             int32_t proc, int32_t *site);

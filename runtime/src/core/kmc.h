@@ -75,8 +75,13 @@ typedef struct {
  * later calls re-match just the anchors whose reach holds a site changed
  * since the last call (incremental.h).
  *
+ * An event rejected at 7 is deleted from this step's table and 4-7 run again
+ * with fresh r1, r2: one step, whose dt adds the waits of all its draws (so
+ * the wait is Exp of the allowed rate) and whose r_tot is the accepted draw's.
+ *
  * Writes (proc, site, dt) to the out parameters if non-NULL. Returns
- * 0 on success, -ENODATA if trapped (r_tot <= 0), or -EINVAL on bad args.
+ * 0 on success, -ENODATA if trapped (r_tot <= 0, at once or after every
+ * event left was rejected; no step or time is added), or -EINVAL on bad args.
  * Incremental startup also returns -EINVAL for an asymmetric 1NN list.
  * A failed allocation during incremental startup or for the oracle's
  * reference table or pair lists returns -ENOMEM.

@@ -14,7 +14,8 @@
  *   4. Mutate species[].
  *   5. Update vac_list[] / vac_idx_of[] for sites whose vacant-ness changed.
  *
- * On any validation failure, returns -EINVAL with no state mutation.
+ * On any validation failure, returns -EINVAL with no state mutation other
+ * than last_apply_rc, which records every return code.
  *
  * We deliberately skip same-site dedup logic (it'd let one action's
  * `after` be the next action's `before`). Catalogue-derived Processes
@@ -26,12 +27,11 @@
 
 #include <errno.h>
 
-int state_apply_actions(State *st,
-                        const StateAction *actions,
-                        int32_t n_actions,
-                        uint8_t vacant_species)
+static int apply_all_or_none(State *st,
+                             const StateAction *actions,
+                             int32_t n_actions,
+                             uint8_t vacant_species)
 {
-    if (!st) return -EINVAL;
     if (n_actions < 0) return -EINVAL;
     if (n_actions == 0) return 0;
     if (!actions) return -EINVAL;
@@ -106,4 +106,15 @@ int state_apply_actions(State *st,
     }
 
     return 0;
+}
+
+int state_apply_actions(State *st,
+                        const StateAction *actions,
+                        int32_t n_actions,
+                        uint8_t vacant_species)
+{
+    if (!st) return -EINVAL;
+    int rc = apply_all_or_none(st, actions, n_actions, vacant_species);
+    st->last_apply_rc = rc;
+    return rc;
 }

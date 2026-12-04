@@ -84,6 +84,7 @@ the chosen Process's actions atomically.
    │   avail_sites_select(as, target, &proc, &site)                         │
    │   apply_table[proc](st, lat, site)     ← generated apply function      │
    │       └─→ state_apply_actions(st, …, SP_VACANT)  (atomic multi-site)   │
+   │   rejected? delete (proc, site), refresh, draw r1, r2 again            │
    │   update unwrapped_xyz for the moved vacancy (single-hop heuristic)    │
    └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -389,7 +390,10 @@ Per step:
    ```
 
 6. **Apply the chosen Process** (`apply_table[proc](st, lat, site)`).
-   Returns `HopOutcome { v_origin, v_dest }`.
+   Returns `HopOutcome { v_origin, v_dest }`. If `state_apply_actions`
+   rejected it, delete that (proc, site) from this step's table and repeat
+   4-6 with fresh r1, r2. The step is counted once; its dt adds the wait of
+   every draw and its r_tot is the accepted draw's.
 
 7. **MSD bookkeeping**: when both `v_origin` and `v_dest` are valid
    (single-vacancy hop pattern: exactly one V→A action and one A→V

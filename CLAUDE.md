@@ -104,10 +104,20 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   gated model removal is not only cleanup: at Au-Ag Ag75 (K=1000, 6e7 steps, 3/3 seeds) it deleted
   17% of all atoms, including a piece that reattaches with K=0. At Ag56 it removed 0. Production
   default is off (K = 0, ruled 2026-11-23).
-- **Dissolution under-budgeting silently caps events.** The vac list is fixed-size
-  (`n_vac_initial + max(max_dissolution_events, 4)`); past the cap, `state_apply_actions` returns
-  `-EINVAL` and no-ops, but the discarded return + unconditional `n_dissolution++` + advancing
-  clock make the run *plateau* with no error. Default `max_dissolution_events=0` ⇒ only 4 events;
+- **A rejected event is removed and the step redrawn.** When `state_apply_actions` refuses the
+  selected event, `kmc_step_once` deletes it from that step's table and draws again: one step,
+  nothing counted, `k_tot` from the accepted draw, and `dt` the sum of every draw's wait (exact;
+  keeping only the last draw's wait, as pyKMC does, runs the clock short). Generated apply
+  functions discard the return code, so kmc.c reads `State.last_apply_rc`: an apply path that
+  bypasses `state_apply_actions` cannot signal a rejection. Incremental builds must route the
+  deletion through `incremental_reject` (anchor → changed set; replay log), or the pair never
+  comes back and the oracle reports it missing. `last_apply_rc` sits **after** the incremental
+  `changed` pointer; keep new `State` fields at the end and update every ctypes mirror
+  (`test_state_apply_actions`, `test_state_remove_detached`, `test_hop_gate_runtime`).
+- **Dissolution under-budgeting caps events with one stderr note.** The vac list is fixed-size
+  (`n_vac_initial + max(max_dissolution_events, 4)`); past the cap every dissolution is rejected
+  and redrawn, so the run goes on as hops (or traps) with slower steps. Budget
+  above the number of dissolvable atoms. Default `max_dissolution_events=0` ⇒ only 4 events;
   default `overpotential_phi_eV=0` ⇒ effectively no dissolution at all.
 - **`dissolution_prefactor_Hz` runtime override** silently replaces the baked prefactor for **all**
   electrochemical Processes when `> 0` (a value of exactly `0` means "use baked," not "set to 0").

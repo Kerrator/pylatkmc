@@ -79,7 +79,9 @@ def demo_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return bin_path
 
 
-def _run(binary: Path, work: Path, phi: float) -> dict:
+def _run(
+    binary: Path, work: Path, phi: float, max_events: int = 100, T_K: float = 500.0
+) -> dict:
     """Run the demo at overpotential `phi`; return its parsed summary.json."""
     out_root = work / f"out_phi{phi}"
     ini = work / f"input_phi{phi}.ini"
@@ -92,9 +94,9 @@ def _run(binary: Path, work: Path, phi: float) -> dict:
         f"initconfig_path = {SLAB}\n"
         f"output_root = {out_root}\n"
         "[physics]\n"
-        "temperature_K = 500.0\n"
+        f"temperature_K = {T_K}\n"
         f"overpotential_phi_eV = {phi}\n"
-        "max_dissolution_events = 100\n"
+        f"max_dissolution_events = {max_events}\n"
     )
     proc = subprocess.run([str(binary), str(ini)], capture_output=True, text=True, check=False)
     summary = out_root / "replica_0000" / "summary.json"
@@ -129,3 +131,12 @@ def test_overpotential_scales_first_rate(demo_binary: Path, tmp_path: Path) -> N
     k5 = _first_k_event(tmp_path, 0.5)
     # k = nu_E * exp(-(E_bare - phi)/kT)  =>  k(phi)/k(0) = exp(phi/kT)
     assert k5 / k0 == pytest.approx(math.exp(0.5 / (KB_EV_PER_K * 500.0)), rel=1e-6)
+
+
+def test_events_past_the_vacancy_cap_are_not_counted(demo_binary: Path, tmp_path: Path) -> None:
+    """max_dissolution_events = 0 leaves room for 4. Every later dissolution is
+    rejected, removed from that step's table and redrawn, so the count equals
+    the atoms that really left and the steps go on as hops. At 300 K and 2 eV
+    dissolution outruns the hops, so the cap is hit in the first few steps."""
+    summary = _run(demo_binary, tmp_path, phi=2.0, max_events=0, T_K=300.0)
+    assert (summary["n_dissolution"], summary["n_vac"], summary["n_steps"]) == (4, 4, 50)

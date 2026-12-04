@@ -22,6 +22,7 @@
  * NOT a production component. Lives in tests/ to make that clear.
  */
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -214,6 +215,11 @@ State *pylatkmc_test_make_state(int32_t n_sites,
     }
     return st;
 }
+
+/* State's layout as this library compiled it, to check the ctypes mirrors:
+ * sizeof(State) and offsetof(State, last_apply_rc), the last field. */
+size_t pylatkmc_test_state_size(void) { return sizeof(State); }
+size_t pylatkmc_test_state_last_apply_rc_offset(void) { return offsetof(State, last_apply_rc); }
 
 void pylatkmc_test_free_state(State *st)
 {

@@ -47,6 +47,12 @@ typedef struct State {
     /* Collected after species validation, consumed by the next step. */
     ChangedSites *changed;
 #endif
+
+    /* Return code of the latest state_apply_actions on this State. The
+     * generated apply functions discard that code, so this is how kmc.c learns
+     * that an event was rejected. Appended at the END, after the incremental
+     * field too, so every ctypes prefix mirror stays valid in both builds. */
+    int32_t   last_apply_rc;
 } State;
 
 int  state_alloc(State *st, int32_t n_sites, int32_t n_vac_max);
@@ -65,7 +71,8 @@ void state_swap_vacancy(State *st, int32_t a, int32_t b);
  *   - after:  species written to site
  *
  * Atomic across the whole list: either every action validates and applies,
- * or nothing is mutated and -EINVAL is returned. */
+ * or nothing is mutated and -EINVAL is returned. Either way the returned code
+ * is also stored in st->last_apply_rc. */
 typedef struct StateAction {
     int32_t site;
     uint8_t before;

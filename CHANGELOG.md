@@ -91,6 +91,19 @@ All notable changes to pylatkmc are documented here, following
 
 ### Changed
 
+- **A rejected event is removed from the table and the step is drawn again.** Before, an event
+  that `state_apply_actions` refused (species mismatch, full vacancy list) still added a step
+  and its time, counted as a dissolution, and could add a false displacement.
+  - Now it is deleted from that step's table and r1, r2 are drawn again. `dt` adds the wait of
+    every draw, so it stays exact (Exp of the allowed rate); `k_tot` is the accepted draw's. If
+    nothing is left the step is a trap (`-ENODATA`).
+  - The first rejection on each rank prints a note on stderr.
+  - Runs without rejections are unchanged. Runs at the `max_dissolution_events` cap change:
+    `n_dissolution` is now the true count and steps cost more.
+  - No regeneration is needed: the runtime reads the new `State.last_apply_rc`, placed after
+    the incremental `changed` pointer so the ctypes test mirrors keep their prefix.
+  - Incremental builds re-match a rejected anchor on the next step, and replay-order builds
+    replay the step's deletions, so both still equal the full rebuild.
 - **`surface_subsurface_exchange_up`/`_down` are gated out of v0.3 translation.** Every
   curated row is a genuine 2-mover event (`n_moved` = 2, second mover ~2.37 Å). The 2-action
   swap fired them as single-atom interlayer hops at the exchange's barrier and ν₀, including a

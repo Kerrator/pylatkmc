@@ -386,6 +386,17 @@ does five passes:
 5. **Update vac_list.** Remove `s` from vac_list (swap-last); add `+x`
    to vac_list. n_vac stays at 1; old slot 0 now holds `+x`.
 
+If any of passes 1-3 fails, nothing is mutated, the return code lands in
+`st->last_apply_rc` and `apply_event` records nothing. `kmc_step_once` then
+deletes that (proc, site) from the step's table and repeats 7.4-7.6 with
+fresh r1, r2. One step is counted. Its `dt` adds every draw's `-log(r2)/r_tot`,
+each over the rates still in the table, so the wait is Exp(allowed rate); its
+`r_tot` is the accepted draw's. If the table empties, the step is a trap
+(`-ENODATA`). The removal lasts one step: the next full rebuild enrols the
+pair again. An incremental build adds the anchor to the changed-site set
+(`incremental_reject`) so the next update re-matches it, and a replay-order
+build replays the step's swap-last deletions when it remaps a redraw.
+
 ### 7.7 — MSD bookkeeping
 
 Back in `kmc.c:apply_event`:

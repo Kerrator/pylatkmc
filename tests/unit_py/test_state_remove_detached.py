@@ -158,6 +158,11 @@ def _build_lib(tmp_path_factory: pytest.TempPathFactory, incremental: bool = Fal
     ]
     lib.pylatkmc_test_free_lattice.restype = None
     lib.pylatkmc_test_free_lattice.argtypes = [ctypes.c_void_p]
+    lib.pylatkmc_test_state_size.restype = ctypes.c_size_t
+    lib.pylatkmc_test_state_size.argtypes = []
+    lib.pylatkmc_test_state_last_apply_rc_offset.restype = ctypes.c_size_t
+    lib.pylatkmc_test_state_last_apply_rc_offset.argtypes = []
+    lib.incremental = incremental  # picks the State mirror
     lib.pylatkmc_test_make_state.restype = ctypes.c_void_p
     lib.pylatkmc_test_make_state.argtypes = [
         ctypes.c_int32,
@@ -171,24 +176,35 @@ def _build_lib(tmp_path_factory: pytest.TempPathFactory, incremental: bool = Fal
     return lib
 
 
+_STATE_PREFIX = [
+    ("species", ctypes.c_void_p),
+    ("vac_list", ctypes.c_void_p),
+    ("vac_idx_of", ctypes.c_void_p),
+    ("n_vac", ctypes.c_int32),
+    ("n_vac_max", ctypes.c_int32),
+    ("time_s", ctypes.c_double),
+    ("step", ctypes.c_uint64),
+    ("unwrapped_xyz", ctypes.c_void_p),
+    ("motif_counts", ctypes.c_uint64 * 8),
+    ("direction_counts", ctypes.c_uint64 * 5),
+    ("n_dissolution", ctypes.c_uint64),
+    ("n_detached_removed", ctypes.c_uint64 * 4),
+]
+
+
 class _CState(ctypes.Structure):
-    """Prefix mirror of runtime/src/core/state.h `State`."""
+    """runtime/src/core/state.h `State` in a default (incremental-off) build."""
+
+    _fields_ = [*_STATE_PREFIX, ("last_apply_rc", ctypes.c_int32)]
+
+
+class _CStateIncremental(ctypes.Structure):
+    """`State` in a -DPYLATKMC_INCREMENTAL build."""
 
     _fields_ = [
-        ("species", ctypes.c_void_p),
-        ("vac_list", ctypes.c_void_p),
-        ("vac_idx_of", ctypes.c_void_p),
-        ("n_vac", ctypes.c_int32),
-        ("n_vac_max", ctypes.c_int32),
-        ("time_s", ctypes.c_double),
-        ("step", ctypes.c_uint64),
-        ("unwrapped_xyz", ctypes.c_void_p),
-        ("motif_counts", ctypes.c_uint64 * 8),
-        ("direction_counts", ctypes.c_uint64 * 5),
-        ("n_dissolution", ctypes.c_uint64),
-        ("n_detached_removed", ctypes.c_uint64 * 4),
-        # Read only from a -DPYLATKMC_INCREMENTAL library.
+        *_STATE_PREFIX,
         ("changed", ctypes.c_void_p),
+        ("last_apply_rc", ctypes.c_int32),
     ]
 
 
@@ -229,8 +245,9 @@ class _System:
             self.lib.state_remove_detached(self.st, self.lat, self.queue, self.seen, self.counts)
         )
 
-    def _view(self) -> _CState:
-        return _CState.from_address(self.st)
+    def _view(self) -> _CState | _CStateIncremental:
+        mirror = _CStateIncremental if self.lib.incremental else _CState
+        return mirror.from_address(self.st)
 
     @property
     def n_vac(self) -> int:
@@ -383,3 +400,11 @@ def test_changed_set_holds_a_whole_batch(lib_incremental: ctypes.CDLL) -> None:
         assert sysm.remove() == len(cloud)
         assert sysm.changed() == sorted(cloud)
         sysm.check_invariants()
+
+
+@pytest.mark.parametrize("lib_name", ["lib", "lib_incremental"])
+def test_state_mirror_matches_the_c_layout(lib_name: str, request: pytest.FixtureRequest) -> None:
+    lib = request.getfixturevalue(lib_name)
+    mirror = _CStateIncremental if lib.incremental else _CState
+    assert ctypes.sizeof(mirror) == lib.pylatkmc_test_state_size()
+    assert mirror.last_apply_rc.offset == lib.pylatkmc_test_state_last_apply_rc_offset()

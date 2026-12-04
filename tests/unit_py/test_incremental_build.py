@@ -54,7 +54,10 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #            compiled out to exactly that program until Step 2.
 #   c204b34  Step 2: failed replicas exit 1 (main.c, replica.c, kmc.c,
 #            config_reader.c).
-#   (this)   apply_event stays off the stub site (kmc.c).
+#   b77bc9a  apply_event stays off the stub site (kmc.c).
+#   (this)   Step 3: a rejected event is removed and the step redrawn, dt sums
+#            every draw's wait (kmc.c, kmc.h, state.h, state_actions.c), and
+#            incremental builds replay the rejection (compiled out when off).
 OFF_BASE: str | None = None
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 

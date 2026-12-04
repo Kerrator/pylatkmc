@@ -18,7 +18,8 @@ Models (generated into tmp; models/ is never touched):
     enrolment depends only on geometry and the gate.
   * unguarded: three hand-built Processes whose non-anchor action site has no
     Condition (legal IR; translator.py never emits it), so a selected event can
-    resolve to the stub site. For apply_event's bounds in kmc.c.
+    resolve to the stub site or fail its `before` check. For rejected events
+    in kmc.c.
 
 Slab: FCC(100), 6 x 6 sites per layer, 12 layers (0 = bottom), PBC in x/y and
 open in z, like tools/build_initial_config.py. Each test chooses which sites
@@ -31,6 +32,7 @@ Skipped without cc.
 from __future__ import annotations
 
 import ctypes
+import errno
 import math
 import os
 import random
@@ -346,6 +348,13 @@ def _declare(lib: ctypes.CDLL) -> None:
         "active_filter_compute_static": (None, [VP, VP]),
         "active_filter_free": (None, [VP]),
         "rng_seed": (None, [VP, ctypes.c_uint64, ctypes.c_uint32]),
+        "pylatkmc_test_state_size": (ctypes.c_size_t, []),
+        "pylatkmc_test_state_last_apply_rc_offset": (ctypes.c_size_t, []),
+        "rng_next2": (
+            None,
+            [VP, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double)],
+        ),
+        "avail_sites_r_tot": (ctypes.c_double, [VP]),
         "touchup_a": (None, [VP, VP, VP, ctypes.c_int]),
         "kmc_step_once": (
             ctypes.c_int,
@@ -373,7 +382,8 @@ class _RateConst(ctypes.Structure):
 
 
 class _CState(ctypes.Structure):
-    """Prefix mirror of runtime/src/core/state.h `State`."""
+    """runtime/src/core/state.h `State` in a default (incremental-off) build,
+    as these libraries are compiled."""
 
     _fields_ = [
         ("species", VP),
@@ -384,6 +394,11 @@ class _CState(ctypes.Structure):
         ("time_s", ctypes.c_double),
         ("step", ctypes.c_uint64),
         ("unwrapped_xyz", VP),
+        ("motif_counts", ctypes.c_uint64 * 8),
+        ("direction_counts", ctypes.c_uint64 * 5),
+        ("n_dissolution", ctypes.c_uint64),
+        ("n_detached_removed", ctypes.c_uint64 * 4),
+        ("last_apply_rc", I32),
     ]
 
 
@@ -888,8 +903,16 @@ def test_kmc_run_warns_once_for_removal_on_ungated_model(runtime, capfd) -> None
 
 
 # ---------------------------------------------------------------------------
-# kmc.c: apply_event bounds
+# kmc.c: rejected events
 # ---------------------------------------------------------------------------
+
+
+def test_state_mirror_matches_the_c_layout(runtime) -> None:
+    """kmc.c learns of a rejection through State.last_apply_rc, which the
+    tests below read through this mirror."""
+    lib = runtime("unguarded", 0).lib
+    assert ctypes.sizeof(_CState) == lib.pylatkmc_test_state_size()
+    assert _CState.last_apply_rc.offset == lib.pylatkmc_test_state_last_apply_rc_offset()
 
 
 @pytest.mark.parametrize(
@@ -897,20 +920,23 @@ def test_kmc_run_warns_once_for_removal_on_ungated_model(runtime, capfd) -> None
     [
         ("hop__nn1_up_pp__ni", TOP, None),
         ("rev__nn1_up_pp__ni", TOP, None),
+        ("rev__nn1_up_pp__ni", TOP - 1, None),
         ("hop__nn1_up_pp__ni", TOP - 1, (1, 1, 1)),
         ("hop__nn1_down_pp__ni", TOP, (1, 1, -1)),
     ],
-    ids=["stub_dest", "stub_origin", "last_site_dest", "last_site_origin"],
+    ids=["stub_dest", "stub_origin", "real_sites", "last_site_dest", "last_site_origin"],
 )
-def test_apply_event_never_indexes_the_stub_site(runtime, name, z, moved) -> None:
-    """A rejected apply still returns its HopOutcome, which may hold the stub
-    site n_sites. vac_idx_of and positions have no stub slot, so apply_event
-    must not index them with it; the last real site (n_sites - 1) must still
-    update the displacement.
+def test_rejected_event_leaves_no_trace(runtime, name, z, moved) -> None:
+    """The only event with a rate. If its apply is rejected (stub site, or a
+    real site with the wrong species) it is removed, the table is then empty
+    and the step is a trap: no step, time, displacement or state change. The
+    removal lasts one step, so the next step draws and rejects it again. An
+    accepted event, up to the last real site (n_sites - 1), still moves.
 
-    Both arrays are swapped for copies one entry longer, with a plausible value
-    in the extra entry. An out-of-bounds read therefore stays in owned memory
-    and shows up as a displacement, instead of undefined behaviour or a crash."""
+    vac_idx_of and positions, which have no stub slot, are swapped for copies
+    one entry longer with a plausible value there. An out-of-bounds read
+    therefore stays in owned memory and shows up as a displacement, instead of
+    undefined behaviour or a crash."""
     rt = runtime("unguarded", 0)
     for p, nm in enumerate(rt.names):
         rt.lib.avail_sites_set_rate(rt.as_, p, 1.0 if nm == name else 0.0)
@@ -919,7 +945,7 @@ def test_apply_event_never_indexes_the_stub_site(runtime, name, z, moved) -> Non
     species = [SP_NI] * n
     species[anchor] = SP_VACANT
     if name.startswith("rev"):
-        # v_origin is only read when v_dest is a vacancy after the apply.
+        # A displacement is only booked when v_dest is a vacancy after the apply.
         species[SLAB.nbr(anchor, "NC_NN1_PX")] = SP_VACANT
     loop = _Loop(rt, species, seed=3)
     st, lat = _CState.from_address(loop.st), _CLattice.from_address(rt.lat)
@@ -928,20 +954,83 @@ def test_apply_event_never_indexes_the_stub_site(runtime, name, z, moved) -> Non
     idx = (I32 * (n + 1))(*(I32 * n).from_address(real_idx), 0)
     pos = (ctypes.c_float * (3 * n + 3))(*SLAB.positions(), 1.0, 2.0, 3.0)
     proc, site, dt = I32(), I32(), ctypes.c_double()
-    try:
-        st.vac_idx_of, lat.positions = ctypes.addressof(idx), ctypes.addressof(pos)
-        rc = rt.lib.kmc_step_once(
+
+    def step() -> int:
+        return rt.lib.kmc_step_once(
             loop.ctx, ctypes.byref(proc), ctypes.byref(site), ctypes.byref(dt)
         )
-        assert (rc, rt.names[proc.value], site.value) == (0, name, anchor)
-        got = list((ctypes.c_double * (3 * st.n_vac)).from_address(st.unwrapped_xyz))
+
+    try:
+        st.vac_idx_of, lat.positions = ctypes.addressof(idx), ctypes.addressof(pos)
+        xyz = (ctypes.c_double * (3 * st.n_vac)).from_address(st.unwrapped_xyz)
         if moved is None:
-            assert list(loop.species) == species  # the apply was rejected
-            assert got == [0.0] * len(got)
+            for _ in range(2):
+                rng_before = list(loop.rng)
+                assert step() == -errno.ENODATA
+                assert (st.step, st.time_s) == (0, 0.0)
+                assert list(loop.species) == species
+                assert list(xyz) == [0.0] * len(xyz)
+                assert list(loop.rng) != rng_before  # it was enrolled and drawn
         else:
+            assert (step(), rt.names[proc.value], site.value) == (0, name, anchor)
             assert list(loop.species) != species
             want = [d * u for d, u in zip(moved, (NN_D / 2, NN_D / 2, LS))]
-            assert got == pytest.approx(want, abs=1e-5)
+            assert list(xyz) == pytest.approx(want, abs=1e-5)
     finally:
         st.vac_idx_of, lat.positions = real_idx, real_pos
         loop.close()
+
+
+def test_rejected_event_is_removed_and_the_step_drawn_again(runtime) -> None:
+    """Five enrolled events, three of which are rejected (hop up x 2, rev x 1)
+    and two accepted (hop down x 2). Over many seeds the step equals this rule,
+    worked out here from the same RNG stream: draw (r1, r2); if the event is
+    rejected remove it and draw both again. dt adds -log(r2) / r_tot of every
+    draw, each over the rates still in the table, which makes the wait
+    Exp(allowed rate) as in the neck veto; the total rate left is the accepted
+    draw's. One step is counted."""
+    rt = runtime("unguarded", 0)
+    assert rt.names == ["hop__nn1_up_pp__ni", "hop__nn1_down_pp__ni", "rev__nn1_up_pp__ni"]
+    rates, accepted = (2.0, 0.5, 3.0), 1
+    for p, k in enumerate(rates):
+        rt.lib.avail_sites_set_rate(rt.as_, p, k)
+    anchor = SLAB.at(NX - 1, NY - 1, TOP)
+    species = [SP_NI] * SLAB.n
+    species[anchor] = species[SLAB.nbr(anchor, "NC_NN1_PX")] = SP_VACANT
+
+    seen = set()
+    for seed in range(100):
+        rng = (ctypes.c_uint64 * 4)()
+        rt.lib.rng_seed(rng, seed, 0)
+        r1, r2 = ctypes.c_double(), ctypes.c_double()
+        counts, n_rejected, want_dt = [2, 2, 1], 0, 0.0
+        while True:
+            r_tot = sum(k * c for k, c in zip(rates, counts))
+            rt.lib.rng_next2(rng, ctypes.byref(r1), ctypes.byref(r2))
+            want_dt += -math.log(r2.value) / r_tot
+            left, pick = r1.value * r_tot, 0
+            while left >= rates[pick] * counts[pick]:
+                left -= rates[pick] * counts[pick]
+                pick += 1
+            if pick == accepted:
+                break
+            counts[pick] -= 1
+            n_rejected += 1
+        seen.add(n_rejected)
+
+        loop = _Loop(rt, species, seed)
+        proc, site, dt = I32(), I32(), ctypes.c_double()
+        try:
+            rc = rt.lib.kmc_step_once(
+                loop.ctx, ctypes.byref(proc), ctypes.byref(site), ctypes.byref(dt)
+            )
+            st = _CState.from_address(loop.st)
+            assert (rc, proc.value, st.step) == (0, accepted, 1), seed
+            assert dt.value == st.time_s == pytest.approx(want_dt, rel=1e-12), seed
+            assert rt.lib.avail_sites_r_tot(rt.as_) == pytest.approx(r_tot, rel=1e-12), seed
+            assert [rt.lib.avail_sites_count(rt.as_, p) for p in range(3)] == counts, seed
+            assert list(loop.rng) == list(rng), seed
+            assert sum(a != b for a, b in zip(loop.species, species)) == 2, seed
+        finally:
+            loop.close()
+    assert seen == {0, 1, 2, 3}

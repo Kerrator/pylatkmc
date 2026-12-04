@@ -29,6 +29,15 @@
  *        hop heuristic: only when v_origin and v_dest are both valid and
  *        the slot identity is preserved)
  *
+ *      If state_apply_actions rejects the event (a `before` mismatch, or
+ *      the vacancy list is full) nothing is recorded: the (proc, site) is
+ *      deleted from this step's table and 4-8 run again on what is left,
+ *      with fresh r1, r2. dt adds -log(r2)/r_tot of every draw, each over
+ *      the rates still in the table, so the wait is Exp(allowed rate), as in
+ *      the neck veto; r_tot is that of the accepted draw. An emptied table is
+ *      a trap (-ENODATA). The removal lasts this step only (incremental
+ *      builds: incremental_reject).
+ *
  *   9. step++, time += dt; record stats
  *
  * In incremental builds (PYLATKMC_INCREMENTAL) 1-3 are a full build on the
@@ -81,16 +90,22 @@ static inline double min_image(double d, double L) {
 /* MSD heuristic counter — log on first multi-vacancy concerted event. */
 static int g_msd_warning_emitted = 0;
 
+/* Log on first rejected event. */
+static int g_reject_warning_emitted = 0;
+
 /* Apply the selected Process at the given anchor site, updating
- * unwrapped_xyz where possible. */
-static void apply_event(KmcContext *ctx, int32_t proc, int32_t site)
+ * unwrapped_xyz where possible. Returns 0, or the state_apply_actions error
+ * if the event was rejected, in which case nothing is counted or moved. */
+static int apply_event(KmcContext *ctx, int32_t proc, int32_t site)
 {
     State *st = ctx->st;
     const Lattice *lat = ctx->lat;
 
     /* Dispatch through the generated apply_table; it builds a StateAction[]
      * from the Process's actions and calls state_apply_actions internally. */
+    st->last_apply_rc = 0;
     HopOutcome ho = pylatkmc_apply_table[proc](st, lat, site);
+    if (st->last_apply_rc != 0) return st->last_apply_rc;
 
     /* Count non-conservative dissolution events (an atom left the lattice). */
     if (pylatkmc_rate_table[proc].is_electrochemical) st->n_dissolution++;
@@ -104,8 +119,8 @@ static void apply_event(KmcContext *ctx, int32_t proc, int32_t site)
      * The OLD slot (where v_origin used to be) is now repurposed. To keep
      * MSD coherent, we copy the old displacement to the new slot before
      * adding the hop's delta. */
-    /* A rejected apply still returns its sites, and either can be the stub
-     * n_sites, for which vac_idx_of and positions have no slot. */
+    /* Second guard after the rejection return above: a HopOutcome can name
+     * the stub n_sites, for which vac_idx_of and positions have no slot. */
     if (ho.v_origin >= 0 && ho.v_origin < lat->n_sites &&
         ho.v_dest >= 0 && ho.v_dest < lat->n_sites) {
         int32_t new_idx = st->vac_idx_of[ho.v_dest];
@@ -139,6 +154,7 @@ static void apply_event(KmcContext *ctx, int32_t proc, int32_t site)
             proc, ho.v_origin, ho.v_dest);
         g_msd_warning_emitted = 1;
     }
+    return 0;
 }
 
 int kmc_step_once(KmcContext *ctx,
@@ -192,25 +208,48 @@ int kmc_step_once(KmcContext *ctx,
 #endif
     if (r_tot <= 0.0) return -ENODATA;
 
-    /* 6. Draw RNG. */
-    double r1, r2;
-    rng_next2(ctx->rng, &r1, &r2);
-    double dt     = -log(r2) / r_tot;
-    double target = r1 * r_tot;
-
-    /* 7. Select (proc, site). */
+    double  dt = 0.0;   /* the waits of every draw this step, added */
     int32_t proc = -1, site = -1;
-    int rc = avail_sites_select(ctx->as, target, &proc, &site);
-    if (rc != 0) return rc;
+    for (;;) {
+        /* 6. Draw RNG. */
+        double r1, r2;
+        rng_next2(ctx->rng, &r1, &r2);
+        dt += -log(r2) / r_tot;
+        double target = r1 * r_tot;
+
+        /* 7. Select (proc, site). */
+        int rc = avail_sites_select(ctx->as, target, &proc, &site);
+        if (rc != 0) return rc;
 
 #ifdef PYLATKMC_REPLAY_ORDER
-    rc = incremental_replay_site(ctx->inc, ctx->lat, ctx->st, ctx->af,
-                                 ctx->as, proc, &site);
-    if (rc != 0) return rc;
+        rc = incremental_replay_site(ctx->inc, ctx->lat, ctx->st, ctx->af,
+                                     ctx->as, proc, &site);
+        if (rc != 0) return rc;
 #endif
 
-    /* 8. Apply. */
-    apply_event(ctx, proc, site);
+        /* 8. Apply. */
+        if (apply_event(ctx, proc, site) == 0) break;
+
+        /* Rejected: take it out of the table and draw the step again. Each
+         * pass removes one enrolment, so the loop ends. */
+        if (!g_reject_warning_emitted) {
+            fprintf(stderr,
+                "[kmc] note: process %d at site %d was rejected (species mismatch, "
+                "or vacancy list full: see physics.max_dissolution_events); removed "
+                "from the step's table and redrawn. (This warning fires once.)\n",
+                proc, site);
+            g_reject_warning_emitted = 1;
+        }
+        avail_sites_del(ctx->as, proc, site);
+#ifdef PYLATKMC_INCREMENTAL
+        /* The next update must enrol it again, as a full rebuild would. */
+        rc = incremental_reject(ctx->inc, ctx->st, proc, site);
+        if (rc != 0) return rc;
+#endif
+        avail_sites_refresh_cum_rates(ctx->as);
+        r_tot = avail_sites_r_tot(ctx->as);
+        if (r_tot <= 0.0) return -ENODATA;
+    }
 
     /* 9. Tick. */
     ctx->st->time_s += dt;

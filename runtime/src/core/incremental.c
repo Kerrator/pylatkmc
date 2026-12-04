@@ -26,6 +26,10 @@ struct Incremental {
 
 #ifdef PYLATKMC_REPLAY_ORDER
     uint64_t *visit_keys;  /* temporary keys for the selected process */
+    /* This step's rejected draws in order, as (proc, site) pairs; emptied by
+     * incremental_update. */
+    int32_t  *rejected;
+    int32_t   n_rejected, rejected_cap;
 #endif
 
     /* Inverse reach, CSR: inv_idx[inv_off[c] .. inv_off[c + 1]) are the
@@ -187,6 +191,7 @@ void incremental_free(Incremental *inc)
     if (!inc) return;
 #ifdef PYLATKMC_REPLAY_ORDER
     free(inc->visit_keys);
+    free(inc->rejected);
 #endif
     free(inc->inv_off);
     free(inc->inv_idx);
@@ -244,6 +249,9 @@ void incremental_update(Incremental *inc, const Lattice *lat, const State *st,
 {
     const int32_t *changed = NULL;
     const int32_t n_changed = changed_sites_get(st->changed, &changed);
+#ifdef PYLATKMC_REPLAY_ORDER
+    inc->n_rejected = 0;    /* the full rebuild starts each step afresh */
+#endif
 
     /* 1. Local active set. All counts first: changed sites can be 1NN. */
     for (int32_t i = 0; i < n_changed; ++i) {
@@ -327,12 +335,31 @@ int incremental_replay_site(Incremental *inc, const Lattice *lat, const State *s
     if (count == 1) return 0;
     int32_t slot = avail_sites_slot_of(as, proc, *site);
     if (slot < 0 || slot >= count) return -EILSEQ;
+    int32_t n = 0;
     for (int32_t i = 0; i < count; ++i) {
         int32_t s = avail_sites_site_at(as, proc, i);
-        inc->visit_keys[i] = first_visit(lat, st, af, s);
-        if (inc->visit_keys[i] == UINT64_MAX) return -EILSEQ;
+        inc->visit_keys[n] = first_visit(lat, st, af, s);
+        if (inc->visit_keys[n++] == UINT64_MAX) return -EILSEQ;
     }
-    qsort(inc->visit_keys, (size_t)count, sizeof *inc->visit_keys, compare_visit);
+    /* The full rebuild's table held this step's rejected sites too, in
+     * traversal order, until each was deleted by swap-last. A rejection
+     * changes no species, so their keys are those of the step's start. The
+     * process enrols a site at most once, so n stays <= n_sites. */
+    for (int32_t r = 0; r < inc->n_rejected; ++r) {
+        if (inc->rejected[2 * r] != proc) continue;
+        inc->visit_keys[n] = first_visit(lat, st, af, inc->rejected[2 * r + 1]);
+        if (inc->visit_keys[n++] == UINT64_MAX) return -EILSEQ;
+    }
+    qsort(inc->visit_keys, (size_t)n, sizeof *inc->visit_keys, compare_visit);
+    for (int32_t r = 0; r < inc->n_rejected; ++r) {
+        if (inc->rejected[2 * r] != proc) continue;
+        uint64_t gone = first_visit(lat, st, af, inc->rejected[2 * r + 1]);
+        int32_t j = 0;
+        while (j < n && inc->visit_keys[j] != gone) ++j;
+        if (j == n) return -EILSEQ;
+        inc->visit_keys[j] = inc->visit_keys[--n];      /* avail_sites_del */
+    }
+    if (n != count) return -EILSEQ;
     uint64_t key = inc->visit_keys[slot];
     uint32_t pass = (uint32_t)(key >> 32), position = (uint32_t)key;
     if (!pass) *site = (int32_t)position;
@@ -341,6 +368,29 @@ int incremental_replay_site(Incremental *inc, const Lattice *lat, const State *s
     return 0;
 }
 #endif
+
+int incremental_reject(Incremental *inc, State *st, int32_t proc, int32_t site)
+{
+    if (!inc || !st || site < 0 || site >= inc->n_sites) return -EINVAL;
+#ifdef PYLATKMC_REPLAY_ORDER
+    if (inc->n_rejected == inc->rejected_cap) {
+        int32_t cap = inc->rejected_cap ? 2 * inc->rejected_cap : 16;
+        int32_t *grown = realloc(inc->rejected, 2 * (size_t)cap * sizeof *grown);
+        if (!grown) return -ENOMEM;
+        inc->rejected = grown;
+        inc->rejected_cap = cap;
+    }
+    inc->rejected[2 * inc->n_rejected]     = proc;
+    inc->rejected[2 * inc->n_rejected + 1] = site;
+    inc->n_rejected++;
+#else
+    (void)proc;
+#endif
+    /* Not a species change: stage 1 of the update skips it, and stage 2
+     * gathers its inverse reach, which holds the anchor itself. */
+    changed_sites_add(st->changed, site);
+    return 0;
+}
 
 int32_t incremental_inverse_reach(const Incremental *inc, int32_t site, const int32_t **out)
 {
