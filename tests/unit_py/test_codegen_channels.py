@@ -143,8 +143,9 @@ def test_channel_block_rejects_labels_that_skipped_validation(bad: str) -> None:
         (("a-b", "Ni"), ("a.b", "Ni")),
         (("fam", "Ni"), ("fam", "NI")),
         (("a_b", "Ni"), ("a-b", "Ni")),
+        (("x/y", "z"), ("x", "y/z")),
     ],
-    ids=["dash-vs-dot", "mover-case", "underscore-vs-dash"],
+    ids=["dash-vs-dot", "mover-case", "underscore-vs-dash", "slash-moves-across-the-join"],
 )
 def test_colliding_default_channels_fail_codegen(
     first: tuple[str, str], second: tuple[str, str]

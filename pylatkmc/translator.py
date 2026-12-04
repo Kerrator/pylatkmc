@@ -367,18 +367,32 @@ def observation_channel_collisions(processes: Iterable[Process]) -> dict[str, li
     ``a_b``, ``Ni`` and ``NI`` both ``ni``), so two families could merge into
     one channel without a word. A Process counts here only if its label is the
     default for its own family and mover (the species its actions vacate); an
-    explicit label shared on purpose is not a collision. Returns
-    ``{channel: sorted "family_id/mover" sources}`` for every channel with more
-    than one source; empty when there is none."""
-    sources: dict[str, set[str]] = {}
+    explicit label shared on purpose is not a collision.
+
+    Keyed on the sanitised channel; its sources are distinct ``(family_id,
+    mover)`` pairs compared as pairs, never as one joined string, so
+    ``("x/y", "z")`` and ``("x", "y/z")`` (both ``x_y_z``) are two sources.
+    Returns ``{channel: sorted "family_id/mover" sources}`` (each part
+    ``repr``-quoted when it holds a ``/``, so the listed sources stay
+    distinct) for every channel with more than one source; empty when there
+    is none."""
+    sources: dict[str, set[tuple[str, str]]] = {}
     for p in processes:
         movers = {a.before for a in p.actions if a.after == "Vacant"}
         if len(movers) != 1:
             continue
         (mover,) = movers
         if p.channel == observation_channel(p.family_id, mover):
-            sources.setdefault(p.channel, set()).add(f"{p.family_id}/{mover}")
-    return {ch: sorted(src) for ch, src in sorted(sources.items()) if len(src) > 1}
+            sources.setdefault(p.channel, set()).add((p.family_id, mover))
+
+    def _part(text: str) -> str:
+        return repr(text) if "/" in text else text
+
+    return {
+        ch: [f"{_part(fam)}/{_part(mover)}" for fam, mover in sorted(src)]
+        for ch, src in sorted(sources.items())
+        if len(src) > 1
+    }
 
 
 def _direction_label(d: CoordOffset) -> str:

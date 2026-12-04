@@ -170,7 +170,8 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   first event gives `fixed` rows at step 0 (all counts 0). Hop channels are per mover
   (`<family_id>_<mover>`, `translator.observation_channel`); labels must be C identifiers (codegen
   re-checks), and codegen **fails** if sanitising makes two (family_id, mover) pairs share a
-  default label (`a-b`/`a.b`, `Ni`/`NI`; `observation_channel_collisions`); an explicit shared
+  default label (`a-b`/`a.b`, `Ni`/`NI`, `x/y`+`z`/`x`+`y/z`; `observation_channel_collisions`,
+  which compares (family_id, mover) as pairs); an explicit shared
   label is not a collision. `[observe]` values, `run.stop_rule`, any unknown `[observe]` key
   (e.g. `observe.event_count`), any `section.key` of 128+ characters (`set_key` returns
   `-EINVAL`) and any section name of 64+ characters (it would be truncated into another section)
