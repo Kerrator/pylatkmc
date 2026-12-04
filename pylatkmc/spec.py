@@ -169,9 +169,17 @@ class DissolutionSpec(BaseModel):
       the rate is capped at ``ceiling_Hz`` (required, finite, ``> nu_E_Hz``).
 
     Non-electrochemical (hop) Processes are evaluated identically under both.
+
+    The ``ceiling_Hz > nu_E_Hz`` check covers only the spec. The runtime INI
+    override ``physics.dissolution_prefactor_Hz > 0`` replaces ``nu_E`` in the
+    compiled binary without that check, so an override at or above the ceiling
+    pins every electrochemical rate at the ceiling (codegen warns).
+
+    Unknown keys are rejected (``extra="forbid"``): a misspelt ``rate_law`` or
+    ``ceiling_Hz`` must not fall back silently to the default law.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     enabled: bool = False
     epsilon_table: Path  # epsilon_table.toml; resolved relative to the spec dir

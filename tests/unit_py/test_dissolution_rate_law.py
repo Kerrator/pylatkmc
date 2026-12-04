@@ -10,7 +10,8 @@ Covers:
   * the ``tafel_ceiling`` emission (proclist.c law-independent; the law tag,
     ceiling #define and ``rateconst_eval`` slots in proclist.h), byte-identical
     at hop gate m = 0 to the header emitted by the original rate-law commit
-    (6db9eb6, the Pub 3 A12 pin), and well-formed beside the hop gate (m = 1);
+    (6db9eb6, the Pub 3 A12 pin; the header only), and well-formed beside the hop
+    gate (m = 1);
   * codegen determinism across PYTHONHASHSEED with both laws and the gate on;
   * the Python law mirror (``dissolution_rate_law``) on the Pub-3 Tier-1 numbers;
   * C <-> Python agreement: the generated ``rateconst_eval`` (compiled via cc +
@@ -51,11 +52,18 @@ DISS_DEMO_SPEC = DISS_DEMO_DIR / "ni_dissolution_demo.kmcspec.toml"
 # INTENTIONAL template change; re-baseline from a regeneration and say so in
 # the commit.
 #   default: the pre-rate_law header (pylatkmc 5cf8fb5 and 42a5378 emit it).
-#   tafel_ceiling (ceiling 1e13): the header the original rate-law commit
-#   6db9eb6 (origin/SK_dissolution_rate_law, Pub 3 A12 pin) emits; keeping it
-#   preserves that pin's tafel_ceiling build.
+#   tafel_ceiling (ceiling 1e13): the proclist.h that the original rate-law
+#   commit 6db9eb6 (origin/SK_dissolution_rate_law, the Pub 3 A12 pin) emits.
+#   Only that header is matched; proclist.c, the translator and the runtime
+#   here are not 6db9eb6's, so A12 rebuilds still need 6db9eb6 itself.
 GOLDEN_DEFAULT_H_SHA256 = "3046c99ff8e2b5674e67131944861e40717635e0e8fc10fe101c048c5130c0bf"
 GOLDEN_TAFEL_CEILING_H_SHA256 = "7dcd640f0e8a5ca9646464e12e7b6bc6b75c4996237178813bfd8bd756b61c15"
+# sha256 of models/ni_dissolution_demo/generated/proclist.c (hop gate m = 0,
+# default law), committed in 7ae3ef0. Hermetic: the committed-model check
+# below compares a regeneration with the committed file, which a regeneration
+# committed together with an emitter change would also pass. Re-pin only with
+# an intentional proclist.c change, and say so in the commit.
+GOLDEN_DISS_DEMO_C_SHA256 = "35a313e5d61708f85ba9d80238c34630ef565c185598b2cb396c9c8f12b02bbe"
 
 # Pub-3 Tier-1 w9 dissolution energetics (epsilon_table_tier1_w9.toml).
 EPS_FE_FE = 0.33388
@@ -216,6 +224,39 @@ def test_default_law_regenerates_committed_dissolution_demo(tmp_path: Path) -> N
         )
 
 
+def test_dissolution_demo_proclist_c_matches_pin(tmp_path: Path) -> None:
+    """The m = 0 ni_dissolution_demo proclist.c, committed and regenerated,
+    has the pinned sha256."""
+    committed = (DISS_DEMO_DIR / "generated" / "proclist.c").read_bytes()
+    assert _sha(committed) == GOLDEN_DISS_DEMO_C_SHA256, "committed proclist.c moved"
+    spec = loader.load(DISS_DEMO_SPEC)
+    assert spec.rate_data.hop_min_final_coordination == 0
+    codegen.generate(spec, tmp_path / "generated", spec_path=DISS_DEMO_SPEC)
+    regenerated = (tmp_path / "generated" / "proclist.c").read_bytes()
+    assert _sha(regenerated) == GOLDEN_DISS_DEMO_C_SHA256, "regenerated proclist.c drifted"
+
+
+def test_dissolution_spec_rejects_unknown_keys(tmp_path: Path) -> None:
+    """A misspelt key must not silently fall back to the default law."""
+    with pytest.raises(ValidationError, match="ceiling_hz"):
+        DissolutionSpec(
+            epsilon_table=tmp_path / "eps.toml", rate_law="tafel_ceiling", ceiling_hz=1.0e13
+        )
+    spec_path = write_fixture(tmp_path, 'ratelaw = "tafel_ceiling"\n')
+    with pytest.raises(ValidationError, match="ratelaw"):
+        loader.load(spec_path)
+
+
+def test_tafel_ceiling_codegen_warns_about_the_prefactor_override(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _generate(tmp_path / "tafel", _TAFEL_LINES)
+    out = capsys.readouterr().out
+    assert "physics.dissolution_prefactor_Hz" in out and "bypasses it" in out
+    _generate(tmp_path / "default")
+    assert "dissolution_prefactor_Hz" not in capsys.readouterr().out
+
+
 def test_default_law_header_matches_pre_rate_law_golden(tmp_path: Path) -> None:
     _, h = _generate(tmp_path / "default")
     assert _sha(h) == GOLDEN_DEFAULT_H_SHA256, "default-law proclist.h drifted"
@@ -258,7 +299,8 @@ def test_tafel_ceiling_emission(tmp_path: Path) -> None:
 
 
 def test_tafel_ceiling_header_matches_6db9eb6_golden(tmp_path: Path) -> None:
-    """At m = 0 the slot-based emission reproduces 6db9eb6's tafel_ceiling header."""
+    """At m = 0 the slot-based emission reproduces 6db9eb6's tafel_ceiling
+    proclist.h. Only the header: A12 rebuilds still need 6db9eb6."""
     _, h = _generate(tmp_path / "tafel", _TAFEL_LINES)
     assert _sha(h) == GOLDEN_TAFEL_CEILING_H_SHA256
 

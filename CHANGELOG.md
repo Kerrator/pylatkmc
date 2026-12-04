@@ -96,8 +96,12 @@ All notable changes to pylatkmc are documented here, following
   slots (`{rate_law_comment}`, `{ceiling_block}` before `{hop_gate_block}`,
   `{rateconst_eval_block}`) holding a header tag, a
   `PYLATKMC_DISSOLUTION_CEILING_HZ` define and the law's `rateconst_eval`;
-  `proclist.c` is law-independent. At hop gate m = 0 the `tafel_ceiling` header
-  is byte-identical to the original rate-law commit 6db9eb6 (Pub 3 A12 pin).
+  `proclist.c` is law-independent. At hop gate m = 0 the `tafel_ceiling`
+  `proclist.h` is byte-identical to the one the original rate-law commit
+  6db9eb6 (Pub 3 A12 pin) emits; only the header matches, so A12 rebuilds
+  still need 6db9eb6. `DissolutionSpec` rejects unknown keys. The spec's
+  `ceiling_Hz > nu_E_Hz` check does not cover the runtime override
+  `physics.dissolution_prefactor_Hz`, and codegen warns about it.
   The Python mirror lives in the new pylatkmc-only
   `pylatkmc/dissolution_rate_law.py`, so `dissolution_rate.py` stays
   byte-identical to pyKMC's copy. `RateConst` layout and runtime C unchanged.

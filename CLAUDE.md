@@ -127,10 +127,13 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   site. `INITCONFIG_VAC_CAPACITY_ALL` is `INT32_MAX`, so the sentinel and a huge budget agree.
 - **`dissolution_prefactor_Hz` runtime override** silently replaces the baked prefactor for **all**
   electrochemical Processes when `> 0` (a value of exactly `0` means "use baked," not "set to 0").
+  It also **bypasses the `tafel_ceiling` check** `ceiling_Hz > nu_E_Hz` (spec-only): an override at
+  or above the ceiling pins every dissolution rate at the ceiling. Codegen warns for such specs.
 - **`KB_EV_PER_K` has one source** (`rate_expression.py`), mirrored into the generated C macro and
   into `dissolution_rate.py` (test-guarded). Don't introduce a second kB. Keep `dissolution_rate.py`
   pure-stdlib and **byte-identical** to pyKMC's `pykmc/dissolution_rate.py` (hermetic sha256 pin in
-  `test_dissolution_rate.py`; the live grid test runs only with `PYKMC_DISSOLUTION_RATE_PATH` set).
+  `test_dissolution_rate.py`; the live grid test runs only with `PYKMC_DISSOLUTION_RATE_PATH` set,
+  and fails if it is set but empty or not a file).
   pylatkmc-only dissolution logic goes in `dissolution_rate_law.py`, never in `dissolution_rate.py`.
 - **The dissolution rate law (`[dissolution].rate_law`) lives only in `proclist.h`.** `"clamped"`
   (default) floors the barrier (`k <= nu_E`); `"tafel_ceiling"` drops the floor and caps at
@@ -138,7 +141,7 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   `{ceiling_block}` before `{hop_gate_block}`, `{rateconst_eval_block}`); `proclist.c` and
   `RateConst` are law-independent, and codegen does not pass the law to the translator (the
   diagnostic `rate_constant` is the phi = 0 rate, where both laws agree). A spec that omits the key
-  silently gets `clamped`. Editing the template moves the header goldens in
+  gets `clamped`; `DissolutionSpec` forbids unknown keys, so a misspelt one fails to load. Editing the template moves the header goldens in
   `test_dissolution_rate_law.py` (default = pre-`rate_law` header; `tafel_ceiling` = the 6db9eb6
   Pub 3 A12 pin's header) — re-baseline only on purpose.
 - **`key.axes` / rate-cube machinery is validated but VESTIGIAL.** `spec.py` still enforces

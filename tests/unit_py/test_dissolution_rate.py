@@ -35,7 +35,8 @@ PYKMC_DISSOLUTION_RATE_SHA256 = "2379120373524b9974eda4fd0685420e775f34450ec0e1a
 
 # Path to a checked-out/extracted copy of pyKMC's pykmc/dissolution_rate.py for
 # the live cross-package test below. Unset -> that test skips (with a reason);
-# set but missing -> it FAILS (a configured cross-check must not silently skip).
+# set but empty or missing -> it FAILS (a configured cross-check must not
+# silently skip).
 _PYKMC_COPY_ENV = "PYKMC_DISSOLUTION_RATE_PATH"
 
 
@@ -154,7 +155,9 @@ def test_byte_parity_pin_with_pykmc_copy() -> None:
 
 def _pykmc_copy_path() -> Path:
     raw = os.environ.get(_PYKMC_COPY_ENV)
-    if not raw:
+    if raw is not None and not raw.strip():
+        pytest.fail(f"{_PYKMC_COPY_ENV} is set but empty: unset it or name the file")
+    if raw is None:
         pytest.skip(
             f"{_PYKMC_COPY_ENV} not set; set it to pyKMC's pykmc/dissolution_rate.py "
             f"(e.g. `git -C <pyKMC> show SK_dissolution:pykmc/dissolution_rate.py > f`) "
@@ -164,6 +167,27 @@ def _pykmc_copy_path() -> Path:
     if not path.is_file():
         pytest.fail(f"{_PYKMC_COPY_ENV}={raw!r} is set but is not a file")
     return path
+
+
+@pytest.mark.parametrize(
+    ("value", "outcome"),
+    [
+        (None, pytest.skip.Exception),
+        ("", pytest.fail.Exception),
+        ("  ", pytest.fail.Exception),
+        ("/no/such/dissolution_rate.py", pytest.fail.Exception),
+    ],
+    ids=["unset", "empty", "blank", "missing-file"],
+)
+def test_copy_path_env_only_skips_when_unset(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, outcome: type[BaseException]
+) -> None:
+    if value is None:
+        monkeypatch.delenv(_PYKMC_COPY_ENV, raising=False)
+    else:
+        monkeypatch.setenv(_PYKMC_COPY_ENV, value)
+    with pytest.raises(outcome):
+        _pykmc_copy_path()
 
 
 def test_copies_agree_on_grid() -> None:

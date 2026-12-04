@@ -383,6 +383,17 @@ _TAFEL_CEILING_BLOCK = """\
 """
 
 
+def _ceiling_override_warning(d: DissolutionSpec) -> str:
+    """The codegen warning for a ``tafel_ceiling`` spec: the spec validator
+    checked ``ceiling_Hz > nu_E_Hz``, but the runtime override
+    ``physics.dissolution_prefactor_Hz`` replaces nu_E without that check."""
+    return (
+        f"pylatkmc-gen: warning: the ceiling check (ceiling_Hz {d.ceiling_Hz!r} > nu_E_Hz "
+        f"{d.nu_E_Hz!r}) covers the spec only; a run with physics.dissolution_prefactor_Hz "
+        f">= {d.ceiling_Hz!r} bypasses it and pins every dissolution rate at the ceiling"
+    )
+
+
 def dissolution_rate_law(spec: ModelSpec) -> tuple[str, float | None]:
     """The ``(rate_law, ceiling_Hz)`` the generated ``rateconst_eval`` applies.
 
@@ -549,6 +560,7 @@ def generate(spec: ModelSpec, out_dir: str | Path, spec_path: Path | None = None
                 f"pylatkmc-gen: dissolution rate_law = {spec.dissolution.rate_law} "
                 f"(ceiling_Hz = {spec.dissolution.ceiling_Hz!r})"
             )
+            print(_ceiling_override_warning(spec.dissolution))
         processes = processes + diss
 
     written: list[Path] = []
