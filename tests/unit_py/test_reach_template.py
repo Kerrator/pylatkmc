@@ -1,6 +1,7 @@
 """tools/gen_reach_template.py: the reach template of a generated touchup_a.
 
-* READ / SHELL 12 / 13 on the B1 and tier1_nife_w9 fixtures.
+* READ / SHELL 12 / 13 on the B1 and tier1_nife_w9 fixtures, and on a hoisted
+  landing-site gate as the decision-tree emitter writes it.
 * Anything the runtime cannot model is rejected with its line: nn2 shells
   (ni_example and the other committed models), other arrays, other forms.
 * CMake runs the tool for on-builds only and writes into the build directory.
@@ -18,6 +19,9 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
+
+from pylatkmc.decision_tree import compile_decision_tree
+from pylatkmc.translator import BULK_1NN_DIRS, FamilyBucketRow, translate_simple_hop_family
 
 from ._incremental_helpers import (
     B1,
@@ -69,6 +73,26 @@ def test_fixture_template_is_12_13(model: str, tmp_path: Path) -> None:
     res = _tool(FIXTURES / model / "generated" / "proclist.c", out)
     assert res.returncode == 0, res.stderr
     assert _template(out) == (FIRST_NEIGHBOURS, ["NC_ANCHOR", *FIRST_NEIGHBOURS])
+
+
+def test_hoisted_gate_is_understood(tmp_path: Path) -> None:
+    """op=ge anchor counts (hop landing-site gate) are nn1 reads at the anchor."""
+    # One synthetic nn1-only bucket: the catalogue's own buckets count nn2 too.
+    rows = [FamilyBucketRow("bulk_1NN_inplane", "nv1=3", 1, 0.5, 0.0, 0.5, 0.5, None)]
+    procs = translate_simple_hop_family(
+        rows, "bulk_1NN_inplane", BULK_1NN_DIRS, "Ni", 1e13, 600.0, min_final_coordination=1
+    )
+    assert len(procs) == len(BULK_1NN_DIRS)
+    body = compile_decision_tree(procs, "touchup_a")
+    assert "_sp < SP_COUNT" in body
+    src = tmp_path / "proclist.c"
+    src.write_text(body + "\n")
+    out = tmp_path / "pt_reach_template.h"
+    res = _tool(src, out)
+    assert res.returncode == 0, res.stderr
+    read, shell = _template(out)
+    assert read == FIRST_NEIGHBOURS
+    assert "NC_ANCHOR" in shell
 
 
 @pytest.mark.parametrize("model", ["ni_example", "ni_dissolution_demo", "ni_fe_cr_v1"])

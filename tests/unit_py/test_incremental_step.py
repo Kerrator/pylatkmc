@@ -1,7 +1,8 @@
 """The incremental step (PYLATKMC_INCREMENTAL).
 
 * Each step's table and r_tot equal a separate full rebuild of the state the
-  step started from. With a 1NN-only reach they do not.
+  step started from, detached removal at K = 1 included. With a 1NN-only
+  reach they do not.
 * The same on a small synthetic model, for what the fixture models cannot
   show: a READ outside nn1, a SHELL centre outside nn1, Processes that an
   inactive anchor would enrol, and changes that keep vacant-ness.
@@ -134,14 +135,16 @@ def one_nn_lib(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     return runtime_lib(out, defines=(ON,), template_dir=template_dir)
 
 
-def _first_bad_step(lib: ctypes.CDLL, full: ctypes.CDLL, slab: Path, steps: int) -> int | None:
-    """The first step whose table or r_tot is not a full rebuild's."""
-    with Sim(lib, slab) as live, Sim(full, slab) as ref:
+def _first_bad_step(
+    lib: ctypes.CDLL, full: ctypes.CDLL, slab: Path, steps: int, removal_every: int
+) -> tuple[int | None, int]:
+    """(first step whose table or r_tot is not a full rebuild's, atoms removed)."""
+    with Sim(lib, slab, removal_every=removal_every) as live, Sim(full, slab) as ref:
         size = live.n_sites * live.n_procs
         got, want = (ctypes.c_uint8 * size)(), (ctypes.c_uint8 * size)()
         ref_species = ref.species()
         for step in range(1, steps + 1):
-            # The step starts from this state.
+            # The step starts from this state, the previous removal included.
             species = live.species()
             assert lib.inc_test_run(live.h, step) == 0
             for s in range(live.n_sites):
@@ -152,17 +155,22 @@ def _first_bad_step(lib: ctypes.CDLL, full: ctypes.CDLL, slab: Path, steps: int)
             lib.inc_test_table(live.h, got)
             same_rates = lib.inc_test_r_tot(live.h) == full.inc_test_r_tot(ref.h)
             if bytes(got) != bytes(want) or not same_rates:
-                return step
-        return None
+                return step, lib.inc_test_n_detached_removed(live.h)
+        return None, lib.inc_test_n_detached_removed(live.h)
 
 
-def test_step_equals_a_full_rebuild(on_lib: ctypes.CDLL, full_lib: ctypes.CDLL, slab: Path) -> None:
-    assert _first_bad_step(on_lib, full_lib, slab, 1500) is None
+@pytest.mark.parametrize("removal_every", [0, 1], ids=["K0", "K1"])
+def test_step_equals_a_full_rebuild(
+    on_lib: ctypes.CDLL, full_lib: ctypes.CDLL, slab: Path, removal_every: int
+) -> None:
+    bad, removed = _first_bad_step(on_lib, full_lib, slab, 1500, removal_every)
+    assert bad is None
+    assert (removed > 0) == (removal_every > 0)
 
 
 def test_step_really_is_local(one_nn_lib: ctypes.CDLL, full_lib: ctypes.CDLL, slab: Path) -> None:
     """A too-small K must show: so the step re-touches K, not every active site."""
-    bad = _first_bad_step(one_nn_lib, full_lib, slab, 1500)
+    bad, _ = _first_bad_step(one_nn_lib, full_lib, slab, 1500, 1)
     assert bad is not None and bad > 1, "the first step is a full build; a later one must differ"
 
 
@@ -171,7 +179,8 @@ def test_step_equals_a_full_rebuild_outside_nn1_and_when_inactive(
 ) -> None:
     on = runtime_lib(tmp_path / "on", model=SYNTHETIC, defines=(ON,), generated=synthetic)
     full = runtime_lib(tmp_path / "full", model=SYNTHETIC, generated=synthetic)
-    assert _first_bad_step(on, full, slab, 1500) is None
+    bad, _ = _first_bad_step(on, full, slab, 1500, 0)
+    assert bad is None
 
 
 def test_asymmetric_nn1_list_is_refused(

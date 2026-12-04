@@ -1,7 +1,9 @@
 """Compile gate for the PYLATKMC_INCREMENTAL CMake option and its provenance.
 
 * Off (the default) the binary is sha256-identical to a build of the base
-  commit: PYLATKMC_SHA_BASE, or else main's last commit before the package.
+  commit: PYLATKMC_SHA_BASE, or else the hop-gate line's last commit before
+  the package (the gate is in the runtime, so main's pre-package commit is not
+  the same program).
 * On, the binary differs, summary.json and aggregate_summary.json end with
   `rebuild_mode` and `build_hash`, and BUILD-MANIFEST.txt records the build.
 * An on-build with no hash and no git checkout fails at configure.
@@ -38,8 +40,10 @@ from ._incremental_helpers import (
 )
 
 ON = "-DPYLATKMC_INCREMENTAL=ON"
-# main's last commit before the incremental package (parent of the PR 5 merge).
-BASE_BEFORE_PACKAGE = "f4a6218261f38edf2b48ad59b710d98bf7fcdff3"
+# SK_detached_removal's tip (f1d7fcd): the hop landing-site gate and detached
+# removal without the incremental package; the second parent of the gate's merge
+# into main, so every clone of this line has it.
+BASE_BEFORE_PACKAGE = "f1d7fcd285b5e558a816119a409540bbd55532f2"
 
 
 def _sha256(path: Path) -> str:
@@ -164,8 +168,8 @@ def test_replay_order_build_reproduces_seeded_outputs(
     assert "PYLATKMC_REPLAY_ORDER: ON" in (out / "BUILD-MANIFEST.txt").read_text().splitlines()
     skip_unless_launchable(off_binary)
     slab = make_slab(tmp_path / "slab.kmcinit")
-    ref_proc, ref = run_kmc(off_binary, slab, tmp_path / "full", steps=150)
-    replay_proc, replay = run_kmc(ordered, slab, tmp_path / "replay", steps=150)
+    ref_proc, ref = run_kmc(off_binary, slab, tmp_path / "full", steps=150, removal_every=1)
+    replay_proc, replay = run_kmc(ordered, slab, tmp_path / "replay", steps=150, removal_every=1)
     assert ref_proc.returncode == replay_proc.returncode == 0
     summary = json.loads((replay / "replica_0000/summary.json").read_text())
     assert (summary["n_steps"], summary["run_rc"]) == (150, 0)

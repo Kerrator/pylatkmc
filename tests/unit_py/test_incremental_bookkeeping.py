@@ -6,7 +6,8 @@
 * Through kmc_step_once and the generated apply functions, the set holds
   exactly the last step's changed sites.
 
-test_state_apply_actions.py covers the set's writer.
+test_state_apply_actions.py and test_state_remove_detached.py cover the
+set's writers one at a time.
 """
 
 from __future__ import annotations

@@ -188,7 +188,7 @@ def test_changed_header_alone_with_an_older_mtime_is_compiled(tmp_path: Path) ->
     gated.mkdir()
     text = (B1_GENERATED / "proclist.h").read_text()
     end = text.rindex("#endif")
-    macro = "#define PYLATKMC_HOP_MIN_FINAL_COORDINATION 1\n"  # any new macro: the header changes
+    macro = "#define PYLATKMC_HOP_MIN_FINAL_COORDINATION 1\n"  # silences kmc.c's warning
     (gated / "proclist.h").write_text(text[:end] + macro + text[end:])
     _install(tree, gated, time.time() - 3600, "proclist.h")
     res = subprocess.run(["cmake", "--build", str(out)], capture_output=True, text=True)

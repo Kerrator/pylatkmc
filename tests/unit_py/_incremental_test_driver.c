@@ -31,11 +31,15 @@ typedef struct {
     Rng           rng;
     KmcRunConfig  cfg;
     KmcContext    ctx;
+    int32_t      *queue;
+    uint8_t      *seen;
 } TestSim;
 
 void inc_test_close(TestSim *sim)
 {
     if (!sim) return;
+    free(sim->queue);
+    free(sim->seen);
 #ifdef PYLATKMC_INCREMENTAL
     incremental_free(sim->ctx.inc);
 #endif
@@ -47,17 +51,19 @@ void inc_test_close(TestSim *sim)
 }
 
 TestSim *inc_test_open(const char *kmcinit, double T_K, double phi_eV,
-                       uint64_t seed)
+                       uint64_t seed, uint64_t removal_every)
 {
     TestSim *sim = calloc(1, sizeof *sim);
     if (!sim) return NULL;
-    /* Room for every site of a fixture slab to become vacant. */
-    if (initconfig_load(kmcinit, &sim->lat, &sim->st, 1 << 20) != 0) {
+    if (initconfig_load(kmcinit, &sim->lat, &sim->st, INITCONFIG_VAC_CAPACITY_ALL) != 0) {
         free(sim);
         return NULL;
     }
     int32_t n = sim->lat.n_sites;
-    if (lattice_build_coord_table(&sim->lat) != 0
+    sim->queue = malloc((size_t)n * sizeof *sim->queue);
+    sim->seen  = malloc((size_t)n * sizeof *sim->seen);
+    if (!sim->queue || !sim->seen
+        || lattice_build_coord_table(&sim->lat) != 0
         || avail_sites_alloc(&sim->as, pylatkmc_n_procs, n) != 0
         || active_filter_alloc(&sim->af, n, 12) != 0) {
         inc_test_close(sim);
@@ -68,6 +74,7 @@ TestSim *inc_test_open(const char *kmcinit, double T_K, double phi_eV,
         avail_sites_set_rate(sim->as, p, rateconst_eval(pylatkmc_rate_table[p], T_K, phi_eV));
     rng_seed(&sim->rng, seed, 0);
 
+    sim->cfg.detached_removal_every = removal_every;
     sim->ctx.lat = &sim->lat;
     sim->ctx.st  = &sim->st;
     sim->ctx.as  = sim->as;
@@ -76,6 +83,8 @@ TestSim *inc_test_open(const char *kmcinit, double T_K, double phi_eV,
     sim->ctx.cfg = &sim->cfg;
     sim->ctx.temperature_K = T_K;
     sim->ctx.overpotential_phi_eV = phi_eV;
+    sim->ctx.detach_queue = sim->queue;
+    sim->ctx.detach_seen  = sim->seen;
     return sim;
 }
 
@@ -89,7 +98,7 @@ int inc_test_draw(TestSim *sim, int32_t *proc, int32_t *site, double *dt)
     return kmc_step_once(&sim->ctx, proc, site, dt);
 }
 
-/* kmc_run up to `max_steps` in total. */
+/* kmc_run (so detached removal runs) up to `max_steps` in total. */
 int inc_test_run(TestSim *sim, uint64_t max_steps)
 {
     sim->cfg.max_steps = max_steps;
@@ -134,6 +143,13 @@ const uint8_t  *inc_test_species(const TestSim *sim)     { return sim->st.specie
 const int32_t  *inc_test_coord_table(const TestSim *sim) { return sim->lat.coord_table; }
 const Lattice  *inc_test_lattice(const TestSim *sim)     { return &sim->lat; }
 uint64_t        inc_test_steps(const TestSim *sim)       { return sim->st.step; }
+
+uint64_t inc_test_n_detached_removed(const TestSim *sim)
+{
+    uint64_t total = 0;
+    for (int i = 0; i < 4; ++i) total += sim->st.n_detached_removed[i];
+    return total;
+}
 
 #ifdef PYLATKMC_INCREMENTAL
 #include "changed_sites.h"

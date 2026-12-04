@@ -143,6 +143,7 @@ def run_kmc(
     slab: Path,
     work: Path,
     steps: int,
+    removal_every: int = 0,
     sample_every: int = 1,
 ) -> tuple[subprocess.CompletedProcess, Path]:
     """Run one replica (singleton MPI) at B1's conditions; returns (process, output root)."""
@@ -160,6 +161,7 @@ def run_kmc(
         "temperature_K = 623.0\n"
         f"overpotential_phi_eV = {B1_PHI}\n"
         "max_dissolution_events = 50000\n"
+        f"detached_removal_every = {removal_every}\n"
     )
     proc = subprocess.run([str(binary), ini.name], cwd=work, capture_output=True, text=True)
     return proc, work
@@ -223,7 +225,7 @@ def write_synthetic_model(out: Path) -> Path:
     processes = _synthetic_processes()
     out.mkdir(parents=True, exist_ok=True)
     (out / "proclist.c").write_text(codegen._build_proclist_c(processes, spec))
-    (out / "proclist.h").write_text(codegen._build_proclist_h(spec))
+    (out / "proclist.h").write_text(codegen._build_proclist_h(spec, processes))
     return out
 
 
@@ -289,7 +291,7 @@ def runtime_lib(
     sim, i32, u64 = ctypes.c_void_p, ctypes.c_int32, ctypes.c_uint64
     i32p, u8p = ctypes.POINTER(i32), ctypes.POINTER(ctypes.c_uint8)
     api = {
-        "open": (sim, [ctypes.c_char_p, ctypes.c_double, ctypes.c_double, u64]),
+        "open": (sim, [ctypes.c_char_p, ctypes.c_double, ctypes.c_double, u64, u64]),
         "close": (None, [sim]),
         "step": (ctypes.c_int, [sim]),
         "draw": (ctypes.c_int, [sim, i32p, i32p, ctypes.POINTER(ctypes.c_double)]),
@@ -304,6 +306,7 @@ def runtime_lib(
         "coord_table": (i32p, [sim]),
         "lattice": (ctypes.c_void_p, [sim]),
         "steps": (u64, [sim]),
+        "n_detached_removed": (u64, [sim]),
     }
     if "-DPYLATKMC_INCREMENTAL" in defines:
         api["mark_changed"] = (None, [sim, i32])
@@ -338,9 +341,10 @@ class Sim:
         slab: Path,
         phi: float = B1_PHI,
         seed: int = 20260815,
+        removal_every: int = 0,
     ) -> None:
         self.lib = lib
-        self.h = lib.inc_test_open(str(slab).encode(), T_K, phi, seed)
+        self.h = lib.inc_test_open(str(slab).encode(), T_K, phi, seed, removal_every)
         assert self.h, "inc_test_open failed"
         self.n_sites = lib.inc_test_n_sites(self.h)
         self.n_procs = lib.inc_test_n_procs()

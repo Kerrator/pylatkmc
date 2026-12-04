@@ -1,6 +1,6 @@
 """The per-step oracle of the incremental rebuild (PYLATKMC_INCREMENTAL_ORACLE).
 
-* 1e4 steps on a small B1 slab, a check at
+* 1e4 steps on a small B1 slab with detached removal at K = 1, a check at
   every step: 0 failures, and the trajectory is the on-build's.
 * Negative control: with K = changed sites + their nn1 it fails.
 * It finds each kind of damage, stops at the first and says where.
@@ -14,6 +14,7 @@ import errno
 import json
 import math
 import re
+from array import array
 from pathlib import Path
 
 import pytest
@@ -46,7 +47,8 @@ def slab(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def lasting_slab(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """16x16x20 + 3."""
+    """16x16x20 + 3: with K = 1 on this ungated model smaller slabs evaporate
+    and trap before 1e4 steps (8x8x10 at about 1500, 16x16x16 at about 9400)."""
     return make_slab(tmp_path_factory.mktemp("lasting") / "slab.kmcinit", "b1_16x16x20")
 
 
@@ -55,20 +57,23 @@ def oracle_lib(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     return runtime_lib(tmp_path_factory.mktemp("oracle_lib"), defines=(ON, ORACLE))
 
 
-def test_every_step_oracle_1e4_steps(oracle_lib: ctypes.CDLL, lasting_slab: Path) -> None:
+def test_every_step_oracle_1e4_steps_with_removal(
+    oracle_lib: ctypes.CDLL, lasting_slab: Path
+) -> None:
     lib = oracle_lib
-    with Sim(lib, lasting_slab) as sim:
+    with Sim(lib, lasting_slab, removal_every=1) as sim:
         assert lib.inc_test_run(sim.h, N_STEPS) == 0
         assert lib.inc_test_steps(sim.h) == N_STEPS
         assert lib.inc_test_oracle_checks(sim.h) == N_STEPS
         assert lib.inc_test_oracle_failures(sim.h) == 0
+        assert lib.inc_test_n_detached_removed(sim.h) > 0
 
 
 def test_oracle_does_not_change_the_trajectory(
     oracle_lib: ctypes.CDLL, slab: Path, tmp_path: Path
 ) -> None:
     on = runtime_lib(tmp_path, defines=(ON,))
-    with Sim(oracle_lib, slab) as a, Sim(on, slab) as b:
+    with Sim(oracle_lib, slab, removal_every=1) as a, Sim(on, slab, removal_every=1) as b:
         for step in range(100, 1401, 100):
             assert oracle_lib.inc_test_run(a.h, step) == 0
             assert on.inc_test_run(b.h, step) == 0
@@ -81,7 +86,7 @@ def test_negative_control_1nn_only_k_fails(
 ) -> None:
     template_dir = write_1nn_only_template(tmp_path / "template").parent
     lib = runtime_lib(tmp_path, defines=(ON, ORACLE), template_dir=template_dir)
-    with Sim(lib, slab) as sim:
+    with Sim(lib, slab, removal_every=1) as sim:
         assert lib.inc_test_run(sim.h, N_STEPS) == EILSEQ
         assert lib.inc_test_oracle_failures(sim.h) == 1
         stopped_at = lib.inc_test_steps(sim.h)
@@ -218,6 +223,27 @@ def test_wrongly_empty_table_is_a_failure_not_a_trap(
         assert lib.inc_test_step(sim.h) == EILSEQ
         assert lib.inc_test_oracle_checks(sim.h) == 2
         assert lib.inc_test_oracle_failures(sim.h) == 1
+
+
+def test_removal_batch_of_thousands_in_one_step(
+    oracle_lib: ctypes.CDLL, lasting_slab: Path, tmp_path: Path
+) -> None:
+    """A piece that disconnects is one batch (Au-Ag Ag75 lost pieces of > 2,000 atoms)."""
+    init = Kmcinit.read(lasting_slab)
+    cut = array("B", init.species)
+    for s in range(init.n):
+        if init.layer[s] in (4, 5):  # both, so that no atom bridges the cut
+            cut[s] = SP_VACANT
+    above = sum(1 for s in range(init.n) if init.layer[s] > 5 and cut[s] != SP_VACANT)
+    assert above > 3000
+    path = init.write(tmp_path / "cut.kmcinit", cut)
+    lib = oracle_lib
+    with Sim(lib, path, removal_every=1) as sim:
+        assert lib.inc_test_run(sim.h, 1) == 0
+        assert lib.inc_test_n_detached_removed(sim.h) >= above - 2
+        assert lib.inc_test_run(sim.h, 50) == 0
+        assert lib.inc_test_oracle_checks(sim.h) == 50
+        assert lib.inc_test_oracle_failures(sim.h) == 0
 
 
 def test_lost_changed_site_is_found_in_the_active_set(
@@ -412,7 +438,7 @@ def test_oracle_build_writes_the_keys(slab: Path, tmp_path: Path) -> None:
     assert "PYLATKMC_ORACLE_EVERY: 3\n" in manifest
 
     skip_unless_launchable(binary)
-    proc, out = run_kmc(binary, slab, tmp_path / "run", steps=10)
+    proc, out = run_kmc(binary, slab, tmp_path / "run", steps=10, removal_every=1)
     assert proc.returncode == 0, proc.stderr
     text = (out / "replica_0000" / "summary.json").read_text()
     assert text.endswith('  "oracle_checks": 4,\n  "oracle_failures": 0\n}\n')
@@ -434,7 +460,7 @@ def test_failed_oracle_shows_in_the_summary(slab: Path, tmp_path: Path) -> None:
     )
     binary = build(tree, tmp_path / "build", *CMAKE_ORACLE)
     skip_unless_launchable(binary)
-    proc, out = run_kmc(binary, slab, tmp_path / "run", steps=N_STEPS)
+    proc, out = run_kmc(binary, slab, tmp_path / "run", steps=N_STEPS, removal_every=1)
     assert proc.returncode == 0, proc.stderr  # main.c exits 0; run_rc carries the failure
     assert "[oracle] step" in proc.stderr
     summary = json.loads((out / "replica_0000" / "summary.json").read_text())
