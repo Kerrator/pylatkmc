@@ -156,7 +156,10 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   Today's catalogue emits none, so these hard-fail only if a future catalogue adds species-count
   axes.
 - **Observation hooks (`-DPYLATKMC_OBSERVE`, default OFF) must leave OFF builds untouched.** An
-  OFF Release binary is sha256-identical to one built before the option: every use is under
+  OFF Release binary is sha256-identical to the off-build of `OFF_BASE` in
+  `tests/unit_py/test_incremental_build.py` (now `37720a8`, the last commit that changed the off
+  runtime on purpose), and passing `-DPYLATKMC_OBSERVE=OFF` builds the same binary as omitting
+  it. That holds because every use is under
   `#ifdef PYLATKMC_OBSERVE`, `observe.c` is empty without it, and the channel table at the end of
   `proclist.h` is inside `#ifdef PYLATKMC_OBSERVE_TABLES`, which only `observe.c` defines. New
   struct fields (`KmcContext.obs`, `KmcRunConfig.stop_rule`, `InputConfig.observe_*`/`.stop_rule`)

@@ -308,7 +308,11 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
     /* Final "stop" row and closes; a failed close fails the run, a trapped
      * one (-ENODATA, which exits 0) included. */
     int obs_close_rc = observe_close(ctx.obs, &st);
-    if (obs_close_rc != 0 && (run_rc == 0 || run_rc == -ENODATA)) run_rc = obs_close_rc;
+    if (obs_close_rc != 0 && (run_rc == 0 || run_rc == -ENODATA)) {
+        fprintf(stderr, "[rank %d] closing the observation files failed: run_rc %d -> %d\n",
+                rep->rank, run_rc, obs_close_rc);
+        run_rc = obs_close_rc;
+    }
 #else
     int run_rc = kmc_run(&ctx);
 #endif

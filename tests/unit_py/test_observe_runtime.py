@@ -811,9 +811,14 @@ def test_a_trap_does_not_hide_a_failed_native_write(
 def test_a_trap_does_not_hide_a_failed_observation_close(trap_binary: Path, tmp_path: Path) -> None:
     """One atom takes a step, then the run traps. The limit sits one byte below
     the final size of event_counts.csv, so only its "stop" row, written by
-    observe_close, fails: the replica's run_rc must be -EIO, not -ENODATA. The
-    summaries are larger than the limit too (exit 1 either way), so the test
-    reads replica_run's reported code."""
+    observe_close, fails: the replica's run_rc must be -EIO, not -ENODATA.
+
+    summary.json is always larger than event_counts.csv (its "observe" object
+    repeats the channel names), so the limit cuts it short too, and that alone
+    makes replica_run report -EIO. The exit status and that code therefore
+    cannot show the close was propagated. replica.c prints a line only where
+    observe_close's error replaces the trap's run_rc, before summary.json is
+    written: that line is the evidence, with the -ENODATA it replaced."""
     slab = _one_atom_slab(tmp_path / "one_atom.kmcinit")
     extra = "[observe]\nevent_counts = 1\n"
     _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra)
@@ -826,6 +831,9 @@ def test_a_trap_does_not_hide_a_failed_observation_close(trap_binary: Path, tmp_
         trap_binary, slab, tmp_path / "run", sample_every=0, extra=extra,
         preexec=_file_size_limit(limit), status=1,
     )  # fmt: skip
+    close_line = f"closing the observation files failed: run_rc {ENODATA} -> {EIO}"
+    assert close_line in proc.stderr, proc.stderr
+    assert proc.stderr.index(close_line) < proc.stderr.index("summary.json failed")
     assert f"replica_run failed: {EIO}" in proc.stderr, proc.stderr
     assert f"replica_run failed: {ENODATA}" not in proc.stderr
     assert (rep / "event_counts.csv").stat().st_size == limit
