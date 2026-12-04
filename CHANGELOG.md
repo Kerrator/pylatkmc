@@ -182,6 +182,21 @@ All notable changes to pylatkmc are documented here, following
 
 ### Fixed
 
+- **Lost output fails the replica in every build.** A failed write, flush or
+  close of `trajkmc.xyz` or `pykmc.out` was caught only by an OBSERVE build
+  that observed, and `summary.json`'s open and close results were ignored, so
+  a full disk could leave cut-short files behind an exit 0. Each is now
+  `-EIO` (exit 1), a trapped run's `-ENODATA` included.
+- **`k_event` reports the selection rate.** Under a
+  `physics.dissolution_prefactor_Hz` override `pykmc.out` logged the baked
+  dissolution rate while events were drawn with the overridden one.
+- **The `tafel_ceiling` override warning** no longer claims an override at or
+  above the ceiling pins every dissolution rate: the cap follows the
+  exponential, so it pins barriers up to `kB*T*ln(prefactor/ceiling_Hz)`.
+- **OBSERVE builds reject a `[section]` name of 64+ characters** instead of
+  truncating it into another section.
+- **Channel collisions compare `(family_id, mover)` pairs**, so `("x/y", "z")`
+  and `("x", "y/z")` (both `x_y_z`) are reported.
 - **A failed replica is no longer reported as a success.** A replica that failed
   in setup kept `run_rc` 0, the process always exited 0, and an earlier run's
   summaries survived in a reused output folder.
