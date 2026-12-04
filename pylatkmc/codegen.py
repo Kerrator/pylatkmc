@@ -416,7 +416,10 @@ def _ceiling_override_warning(d: DissolutionSpec) -> str:
     return (
         f"pylatkmc-gen: warning: the ceiling check (ceiling_Hz {d.ceiling_Hz!r} > nu_E_Hz "
         f"{d.nu_E_Hz!r}) covers the spec only; a run with physics.dissolution_prefactor_Hz "
-        f">= {d.ceiling_Hz!r} bypasses it and pins every dissolution rate at the ceiling"
+        f">= {d.ceiling_Hz!r} bypasses it. The ceiling caps the rate after the exponential, "
+        f"so such a prefactor pins at the ceiling every dissolution whose barrier Ea - phi "
+        f"is at most kB*T*ln(prefactor/ceiling_Hz), not only barrierless ones; larger "
+        f"barriers still give prefactor*exp(-(Ea - phi)/(kB*T)) below it"
     )
 
 

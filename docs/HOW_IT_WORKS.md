@@ -629,7 +629,9 @@ For our example step at step=100:
   name.
 - `site = 44` is the anchor site index.
 - `k_event = 6.32e6` is the rate this Process contributes (one
-  invocation worth).
+  invocation worth): the rate the event was selected with, so under a
+  `physics.dissolution_prefactor_Hz` override a dissolution row shows the
+  overridden rate (`Ea_eV` stays the baked barrier).
 - `Ea_eV = 0.6121` matches the bucket's mean.
 
 With detached removal on (7.9) the header and each row gain three

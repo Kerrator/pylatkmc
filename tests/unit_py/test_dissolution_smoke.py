@@ -80,11 +80,18 @@ def demo_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def _run(
-    binary: Path, work: Path, phi: float, max_events: int = 100, T_K: float = 500.0
+    binary: Path,
+    work: Path,
+    phi: float,
+    max_events: int = 100,
+    T_K: float = 500.0,
+    extra: str = "",
+    tag: str = "",
 ) -> dict:
-    """Run the demo at overpotential `phi`; return its parsed summary.json."""
-    out_root = work / f"out_phi{phi}"
-    ini = work / f"input_phi{phi}.ini"
+    """Run the demo at overpotential `phi`; return its parsed summary.json.
+    `extra` adds [physics] lines; `tag` keeps the output folder apart."""
+    out_root = work / f"out_phi{phi}{tag}"
+    ini = work / f"input_phi{phi}{tag}.ini"
     ini.write_text(
         "[run]\n"
         "max_steps = 50\n"
@@ -96,7 +103,7 @@ def _run(
         "[physics]\n"
         f"temperature_K = {T_K}\n"
         f"overpotential_phi_eV = {phi}\n"
-        f"max_dissolution_events = {max_events}\n"
+        f"max_dissolution_events = {max_events}\n" + extra
     )
     proc = subprocess.run([str(binary), str(ini)], capture_output=True, text=True, check=False)
     summary = out_root / "replica_0000" / "summary.json"
@@ -107,9 +114,9 @@ def _run(
     return data
 
 
-def _first_k_event(work: Path, phi: float) -> float:
+def _first_k_event(work: Path, phi: float, tag: str = "") -> float:
     """k_event of the first logged step (the dissolution from the vacancy-free state)."""
-    log = work / f"out_phi{phi}" / "replica_0000" / "pykmc.out"
+    log = work / f"out_phi{phi}{tag}" / "replica_0000" / "pykmc.out"
     for line in log.read_text().splitlines():
         if line.startswith("#") or not line.strip():
             continue
@@ -131,6 +138,20 @@ def test_overpotential_scales_first_rate(demo_binary: Path, tmp_path: Path) -> N
     k5 = _first_k_event(tmp_path, 0.5)
     # k = nu_E * exp(-(E_bare - phi)/kT)  =>  k(phi)/k(0) = exp(phi/kT)
     assert k5 / k0 == pytest.approx(math.exp(0.5 / (KB_EV_PER_K * 500.0)), rel=1e-6)
+
+
+def test_k_event_logs_the_prefactor_override(demo_binary: Path, tmp_path: Path) -> None:
+    """physics.dissolution_prefactor_Hz replaces the baked nu_E for event
+    selection, and pykmc.out's k_event must report that rate, not the baked
+    one. The demo's law is clamped (no ceiling), so k scales with nu_E."""
+    spec = load(DEMO_SPEC)
+    assert spec.dissolution is not None
+    nu_e = 3.0 * spec.dissolution.nu_E_Hz
+    _run(demo_binary, tmp_path, phi=0.5)
+    _run(demo_binary, tmp_path, phi=0.5, extra=f"dissolution_prefactor_Hz = {nu_e!r}\n", tag="_nu")
+    k_baked = _first_k_event(tmp_path, 0.5)
+    k_over = _first_k_event(tmp_path, 0.5, tag="_nu")
+    assert k_over / k_baked == pytest.approx(3.0, rel=1e-5)
 
 
 def test_events_past_the_vacancy_cap_are_not_counted(demo_binary: Path, tmp_path: Path) -> None:

@@ -268,6 +268,10 @@ def test_tafel_ceiling_codegen_warns_about_the_prefactor_override(
     _generate(tmp_path / "tafel", _TAFEL_LINES)
     out = capsys.readouterr().out
     assert "physics.dissolution_prefactor_Hz" in out and "bypasses it" in out
+    # The cap follows the exponential: only barriers up to kT*ln(prefactor/ceiling)
+    # are pinned, so the warning must not claim every rate is.
+    assert "after the exponential" in out and "kB*T*ln(prefactor/ceiling_Hz)" in out
+    assert "pins every dissolution rate" not in out
     _generate(tmp_path / "default")
     assert "dissolution_prefactor_Hz" not in capsys.readouterr().out
 

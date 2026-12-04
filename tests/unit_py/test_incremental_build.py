@@ -62,8 +62,10 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #            (replica.c, initconfig.c). The commits after it (dissolution rate
 #            law, observe hooks) change no build input the off-build compiles in,
 #            so from the observe commit on this compares two different trees.
-#   (this commit) lost native output and a lost summary.json are -EIO in every
-#            build (xyz_writer.c, pykmc_out.c, kmc.c, replica.c): None.
+#   dcb3aed  lost native output and a lost summary.json are -EIO in every
+#            build (xyz_writer.c, pykmc_out.c, kmc.c, replica.c).
+#   (this commit) pykmc.out's k_event is the selection rate, override
+#            included (kmc.c): None.
 OFF_BASE: str | None = None
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 

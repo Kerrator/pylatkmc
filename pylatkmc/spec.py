@@ -172,8 +172,11 @@ class DissolutionSpec(BaseModel):
 
     The ``ceiling_Hz > nu_E_Hz`` check covers only the spec. The runtime INI
     override ``physics.dissolution_prefactor_Hz > 0`` replaces ``nu_E`` in the
-    compiled binary without that check, so an override at or above the ceiling
-    pins every electrochemical rate at the ceiling (codegen warns).
+    compiled binary without that check. The ceiling caps the rate after the
+    exponential, so an override at or above the ceiling pins at the ceiling
+    every electrochemical rate whose barrier ``Ea - phi`` is at most
+    ``kB*T*ln(override/ceiling_Hz)`` (not only barrierless ones), while larger
+    barriers still give ``override*exp(-(Ea - phi)/(kB*T))`` (codegen warns).
 
     Unknown keys are rejected (``extra="forbid"``): a misspelt ``rate_law`` or
     ``ceiling_Hz`` must not fall back silently to the default law.

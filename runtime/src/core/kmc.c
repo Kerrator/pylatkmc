@@ -390,10 +390,10 @@ int kmc_run(KmcContext *ctx)
         if (cfg->sample_every > 0 && (ctx->st->step % cfg->sample_every) == 0) {
             if (xyz.fp) xyz_write_frame(&xyz, ctx->st);
             if (out_log.fp) {
-                double k_event = (proc_done >= 0)
-                    ? rateconst_eval(pylatkmc_rate_table[proc_done],
-                                     ctx->temperature_K, ctx->overpotential_phi_eV)
-                    : 0.0;
+                /* The rate the event was selected with (avail_sites), so a
+                 * physics.dissolution_prefactor_Hz override shows here too;
+                 * without one it equals rateconst_eval of the baked entry. */
+                double k_event = (proc_done >= 0) ? avail_sites_rate(ctx->as, proc_done) : 0.0;
                 double Ea_eV   = (proc_done >= 0) ? pylatkmc_rate_table[proc_done].Ea_eV : 0.0;
                 pykmc_out_write_row(&out_log,
                                      ctx->st->step, ctx->st->time_s, dt_done,

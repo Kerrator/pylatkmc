@@ -127,8 +127,12 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   site. `INITCONFIG_VAC_CAPACITY_ALL` is `INT32_MAX`, so the sentinel and a huge budget agree.
 - **`dissolution_prefactor_Hz` runtime override** silently replaces the baked prefactor for **all**
   electrochemical Processes when `> 0` (a value of exactly `0` means "use baked," not "set to 0").
-  It also **bypasses the `tafel_ceiling` check** `ceiling_Hz > nu_E_Hz` (spec-only): an override at
-  or above the ceiling pins every dissolution rate at the ceiling. Codegen warns for such specs.
+  It also **bypasses the `tafel_ceiling` check** `ceiling_Hz > nu_E_Hz` (spec-only). The ceiling
+  caps the rate *after* the exponential, so an override at or above it pins at the ceiling every
+  dissolution with `Ea - phi <= kB*T*ln(override/ceiling_Hz)` (barriers above 0 included), not
+  every dissolution: larger barriers still give `override*exp(-(Ea - phi)/(kB*T))`. Codegen warns
+  for such specs. `pykmc.out`'s `k_event` is the rate the event was selected with (the overridden
+  one; `avail_sites_rate`), while `Ea_eV` stays the baked barrier.
 - **`KB_EV_PER_K` has one source** (`rate_expression.py`), mirrored into the generated C macro and
   into `dissolution_rate.py` (test-guarded). Don't introduce a second kB. Keep `dissolution_rate.py`
   pure-stdlib and **byte-identical** to pyKMC's `pykmc/dissolution_rate.py` (hermetic sha256 pin in
