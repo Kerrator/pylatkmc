@@ -88,6 +88,23 @@ All notable changes to pylatkmc are documented here, following
   - Tests: `test_dissolution_rate.py`, `test_dissolution_translate.py`, and a
     build+run `test_dissolution_smoke.py` (verifies a dissolution fires, a
     vacancy is created, and the first-event rate scales as `exp(Phi/kT)`).
+- **Configurable dissolution rate law** (`[dissolution].rate_law`). `"clamped"`
+  (default) keeps the barrierless floor (`k <= nu_E`) and regenerates
+  `proclist.{c,h}` byte-identically to the pre-slot codegen; `"tafel_ceiling"`
+  + `ceiling_Hz` emits `k = min(ceiling_Hz, nu_E*exp((Phi - E_bare)/(kB*T)))`
+  for electrochemical Processes (no floor), via three `proclist.h` template
+  slots (`{rate_law_comment}`, `{ceiling_block}` before `{hop_gate_block}`,
+  `{rateconst_eval_block}`) holding a header tag, a
+  `PYLATKMC_DISSOLUTION_CEILING_HZ` define and the law's `rateconst_eval`;
+  `proclist.c` is law-independent. At hop gate m = 0 the `tafel_ceiling` header
+  is byte-identical to the original rate-law commit 6db9eb6 (Pub 3 A12 pin).
+  The Python mirror lives in the new pylatkmc-only
+  `pylatkmc/dissolution_rate_law.py`, so `dissolution_rate.py` stays
+  byte-identical to pyKMC's copy. `RateConst` layout and runtime C unchanged.
+  Tests: `test_dissolution_rate_law.py` (validator, committed
+  `ni_dissolution_demo` regenerates unchanged, header goldens for both laws,
+  both laws with the hop gate on, PYTHONHASHSEED determinism, C<->Python
+  agreement via ctypes).
 
 ### Changed
 

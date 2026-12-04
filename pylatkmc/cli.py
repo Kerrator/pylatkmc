@@ -50,6 +50,15 @@ def cmd_info(args: argparse.Namespace) -> int:
     m = spec.rate_data.hop_min_final_coordination
     if m > 0:
         print(f"hop gate:        hop_min_final_coordination = {m}")
+    d = spec.dissolution
+    if d is not None and d.enabled:
+        law = (
+            d.rate_law if d.ceiling_Hz is None else f"{d.rate_law} (ceiling {d.ceiling_Hz:.3e} Hz)"
+        )
+        print(
+            f"dissolution:     nu_E {d.nu_E_Hz:.2e} Hz, n in "
+            f"[{d.min_coordination}, {d.max_coordination}], rate_law {law}"
+        )
     return 0
 
 

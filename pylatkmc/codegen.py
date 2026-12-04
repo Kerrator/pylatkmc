@@ -159,7 +159,7 @@ _PROCLIST_H_TEMPLATE = """\
  *
  * DO NOT EDIT. Regenerate with `pylatkmc-gen build {spec_name}.kmcspec.toml`.
  *
- * Public interface: just enough symbols for the runtime backbone
+{rate_law_comment} * Public interface: just enough symbols for the runtime backbone
  * (kmc.c, replica.c, main.c) to call into proclist.c. Internal
  * symbols (apply_actions_<name>, the decision-tree helpers) stay
  * `static` inside proclist.c.
@@ -182,7 +182,7 @@ _PROCLIST_H_TEMPLATE = """\
  * by the Python codegen and this C runtime, so the two cannot drift. */
 #define PYLATKMC_KB_EV_PER_K {kb_ev_per_k:.10e}
 
-{hop_gate_block}/* Number of Processes in this model. Defined by the generated enum
+{ceiling_block}{hop_gate_block}/* Number of Processes in this model. Defined by the generated enum
  * in proclist.c; exposed here as a const for sizeof / loop bounds. */
 extern const int32_t pylatkmc_n_procs;
 
@@ -202,21 +202,7 @@ typedef struct {{ double prefactor_Hz; double Ea_eV; int32_t is_electrochemical;
 _Static_assert(sizeof(RateConst) == 24, "RateConst layout drift vs proclist.c");
 extern const RateConst *const pylatkmc_rate_table;
 
-/* Evaluate one Process's rate (Hz) at temperature T_K (Kelvin) and applied
- * overpotential phi_eV (eV). This is the single place the runtime un-bakes a
- * rate from a prefactor.
- *
- * For an electrochemical dissolution Process, the overpotential lowers the
- * baked bare barrier: k = prefactor * exp(-(Ea - phi) / (kB*T)), clamped at a
- * barrierless floor (Ea - phi >= 0). Non-electrochemical Processes ignore phi,
- * recovering the plain Arrhenius rate (so existing models are unaffected when
- * phi = 0). */
-static inline double rateconst_eval(RateConst rc, double T_K, double phi_eV) {{
-    double Ea = rc.Ea_eV - (rc.is_electrochemical ? phi_eV : 0.0);
-    if (Ea < 0.0) Ea = 0.0;
-    return rc.prefactor_Hz * exp(-Ea / (PYLATKMC_KB_EV_PER_K * T_K));
-}}
-
+{rateconst_eval_block}
 /* HopOutcome: returned by every apply function. The runtime uses
  * v_origin / v_dest to update unwrapped_xyz for MSD tracking on simple
  * hops; multi-vacancy concerted events return -1 in both fields and
@@ -324,15 +310,120 @@ def _hop_min_final_coordination(processes: list[Process]) -> int:
     return max(0, min(enforced)) if enforced else 0
 
 
+# ---------------------------------------------------------------------------
+# Dissolution rate law ([dissolution].rate_law).
+#
+# The law fills three slots of _PROCLIST_H_TEMPLATE: {rate_law_comment} (a
+# header-comment tag), {ceiling_block} (the ceiling #define, directly before
+# {hop_gate_block}) and {rateconst_eval_block}. Under the default law
+# ("clamped") the first two are empty and the third is the pre-rate_law
+# rateconst_eval, so the default proclist.h is unchanged byte for byte. The
+# RateConst typedef is NOT a slot: it has one layout under every law (and must
+# stay identical to decision_tree.emit_rate_table's copy in proclist.c).
+# proclist.c is law-independent.
+# ---------------------------------------------------------------------------
+
+_RATE_LAW_DEFAULT = "clamped"
+
+# Rendered verbatim (not .format()-ed), so braces are single.
+_RATECONST_EVAL_CLAMPED = """\
+/* Evaluate one Process's rate (Hz) at temperature T_K (Kelvin) and applied
+ * overpotential phi_eV (eV). This is the single place the runtime un-bakes a
+ * rate from a prefactor.
+ *
+ * For an electrochemical dissolution Process, the overpotential lowers the
+ * baked bare barrier: k = prefactor * exp(-(Ea - phi) / (kB*T)), clamped at a
+ * barrierless floor (Ea - phi >= 0). Non-electrochemical Processes ignore phi,
+ * recovering the plain Arrhenius rate (so existing models are unaffected when
+ * phi = 0). */
+static inline double rateconst_eval(RateConst rc, double T_K, double phi_eV) {
+    double Ea = rc.Ea_eV - (rc.is_electrochemical ? phi_eV : 0.0);
+    if (Ea < 0.0) Ea = 0.0;
+    return rc.prefactor_Hz * exp(-Ea / (PYLATKMC_KB_EV_PER_K * T_K));
+}
+"""
+
+_RATECONST_EVAL_TAFEL_CEILING = """\
+/* Evaluate one Process's rate (Hz) at temperature T_K (Kelvin) and applied
+ * overpotential phi_eV (eV). This is the single place the runtime un-bakes a
+ * rate from a prefactor.
+ *
+ * Dissolution rate law "tafel_ceiling" ([dissolution].rate_law): for an
+ * electrochemical dissolution Process the overpotential lowers the baked bare
+ * barrier with NO barrierless floor, and the rate is capped at
+ * PYLATKMC_DISSOLUTION_CEILING_HZ:
+ *     k = min(ceiling, prefactor * exp(-(Ea - phi) / (kB*T))).
+ * Non-electrochemical Processes ignore phi and keep the plain Arrhenius rate
+ * with the same Ea >= 0 floor as the default "clamped" law (bit-identical
+ * hop rates under either law). */
+static inline double rateconst_eval(RateConst rc, double T_K, double phi_eV) {
+    if (rc.is_electrochemical) {
+        double k = rc.prefactor_Hz * exp(-(rc.Ea_eV - phi_eV) / (PYLATKMC_KB_EV_PER_K * T_K));
+        return (k < PYLATKMC_DISSOLUTION_CEILING_HZ) ? k : PYLATKMC_DISSOLUTION_CEILING_HZ;
+    }
+    double Ea = rc.Ea_eV;
+    if (Ea < 0.0) Ea = 0.0;
+    return rc.prefactor_Hz * exp(-Ea / (PYLATKMC_KB_EV_PER_K * T_K));
+}
+"""
+
+_TAFEL_CEILING_COMMENT = """\
+ * Dissolution rate law: tafel_ceiling ([dissolution].rate_law in the spec;
+ * ceiling_Hz = {ceiling}). Electrochemical Processes run
+ * k = min(PYLATKMC_DISSOLUTION_CEILING_HZ, prefactor*exp(-(Ea - phi)/(kB*T)))
+ * with no barrierless floor; see rateconst_eval() below.
+ *
+"""
+
+_TAFEL_CEILING_BLOCK = """\
+/* Dissolution rate ceiling (Hz) for rate_law = tafel_ceiling. GENERATED from
+ * [dissolution].ceiling_Hz in the spec. */
+#define PYLATKMC_DISSOLUTION_CEILING_HZ {ceiling}
+
+"""
+
+
+def dissolution_rate_law(spec: ModelSpec) -> tuple[str, float | None]:
+    """The ``(rate_law, ceiling_Hz)`` the generated ``rateconst_eval`` applies.
+
+    ``("clamped", None)`` when the spec has no ``[dissolution]`` block.
+    """
+    d = spec.dissolution
+    if d is None:
+        return _RATE_LAW_DEFAULT, None
+    return d.rate_law, d.ceiling_Hz
+
+
+def _rate_law_slots(spec: ModelSpec) -> dict[str, str]:
+    """The three rate-law slot values of _PROCLIST_H_TEMPLATE for ``spec``."""
+    rate_law, ceiling_Hz = dissolution_rate_law(spec)
+    if rate_law == _RATE_LAW_DEFAULT:
+        return {
+            "rate_law_comment": "",
+            "ceiling_block": "",
+            "rateconst_eval_block": _RATECONST_EVAL_CLAMPED,
+        }
+    if rate_law != "tafel_ceiling" or ceiling_Hz is None:
+        raise ValueError(f"unsupported dissolution rate_law {rate_law!r} (ceiling {ceiling_Hz!r})")
+    ceiling = repr(float(ceiling_Hz))  # shortest round-trip literal, valid C
+    return {
+        "rate_law_comment": _TAFEL_CEILING_COMMENT.format(ceiling=ceiling),
+        "ceiling_block": _TAFEL_CEILING_BLOCK.format(ceiling=ceiling),
+        "rateconst_eval_block": _RATECONST_EVAL_TAFEL_CEILING,
+    }
+
+
 def _build_proclist_h(spec: ModelSpec, processes: list[Process] | None = None) -> str:
     """Render proclist.h. `processes` (the list emitted into proclist.c) decides
     whether `PYLATKMC_HOP_MIN_FINAL_COORDINATION` is defined; omitted (as in
-    older out-of-repo generators) means no macro, i.e. an ungated model."""
+    older out-of-repo generators) means no macro, i.e. an ungated model. The
+    dissolution rate law comes from the spec (see `_rate_law_slots`)."""
     m = _hop_min_final_coordination(processes) if processes else 0
     return _PROCLIST_H_TEMPLATE.format(
         spec_name=spec.name,
         kb_ev_per_k=KB_EV_PER_K,
         hop_gate_block=_HOP_GATE_BLOCK.format(m=m) if m > 0 else "",
+        **_rate_law_slots(spec),
     )
 
 
@@ -363,15 +454,18 @@ def _resolve_family_csv(spec: ModelSpec, spec_path: Path | None) -> Path:
     return csv
 
 
-def _build_dissolution_processes(
-    spec: ModelSpec, diss_spec: DissolutionSpec
-) -> list[Process]:
+def _build_dissolution_processes(spec: ModelSpec, diss_spec: DissolutionSpec) -> list[Process]:
     """Load the ε table, build DissolutionParams from the spec, validate that
     every occupied species pair has a per-bond energy, and translate the
     analytical dissolution family into Processes.
 
     The spec fields (nu_E_Hz, min/max_coordination) are authoritative over the
     ε table's [meta]; the table is consulted only for the per-bond ε values.
+    The rate law (``rate_law``/``ceiling_Hz``) is deliberately NOT passed: it
+    lives only in the generated C ``rateconst_eval`` (proclist.h). Its only
+    Python-side reach would be the diagnostic ``Process.rate_constant``, which
+    the translator evaluates at phi = 0, where both laws agree (E_bare >= 0
+    gives k <= nu_E_Hz < ceiling_Hz, the latter enforced by the spec validator).
     """
     table = load_params(diss_spec.epsilon_table)
     params = DissolutionParams(
@@ -450,6 +544,11 @@ def generate(spec: ModelSpec, out_dir: str | Path, spec_path: Path | None = None
     if spec.dissolution is not None and spec.dissolution.enabled:
         diss = _build_dissolution_processes(spec, spec.dissolution)
         print(f"pylatkmc-gen: + {len(diss)} dissolution Processes")
+        if spec.dissolution.rate_law != _RATE_LAW_DEFAULT:
+            print(
+                f"pylatkmc-gen: dissolution rate_law = {spec.dissolution.rate_law} "
+                f"(ceiling_Hz = {spec.dissolution.ceiling_Hz!r})"
+            )
         processes = processes + diss
 
     written: list[Path] = []
