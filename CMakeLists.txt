@@ -36,6 +36,11 @@ if(PYLATKMC_INCREMENTAL_ORACLE AND NOT PYLATKMC_INCREMENTAL)
     message(FATAL_ERROR "PYLATKMC_INCREMENTAL_ORACLE needs -DPYLATKMC_INCREMENTAL=ON")
 endif()
 
+# Observation hooks ([observe] INI keys, run.stop_rule; runtime/src/core/observe.h).
+# OFF Release builds are sha256-identical to a build without the option: every
+# use is under #ifdef PYLATKMC_OBSERVE and observe.c is empty without it.
+option(PYLATKMC_OBSERVE "Compile the off-by-default observation hooks" OFF)
+
 # --------------------------------------------------------------
 # Dependencies
 # --------------------------------------------------------------
@@ -130,6 +135,12 @@ target_link_options(pylatkmc_lib PRIVATE
 add_executable(pylatkmc_${MODEL} "${PYLATKMC_RUNTIME_DIR}/main.c")
 target_link_libraries(pylatkmc_${MODEL} PRIVATE pylatkmc_lib)
 
+if(PYLATKMC_OBSERVE)
+    # PUBLIC: the definition appends fields to InputConfig and KmcContext, so
+    # main.c must see it too.
+    target_compile_definitions(pylatkmc_lib PUBLIC PYLATKMC_OBSERVE)
+endif()
+
 # --------------------------------------------------------------
 # Incremental builds only (PYLATKMC_INCREMENTAL=ON)
 # --------------------------------------------------------------
@@ -196,6 +207,7 @@ PYLATKMC_INCREMENTAL: ${PYLATKMC_INCREMENTAL}
 PYLATKMC_REPLAY_ORDER: ${PYLATKMC_REPLAY_ORDER}
 PYLATKMC_INCREMENTAL_ORACLE: ${PYLATKMC_INCREMENTAL_ORACLE}
 PYLATKMC_ORACLE_EVERY: ${PYLATKMC_ORACLE_EVERY}
+PYLATKMC_OBSERVE: ${PYLATKMC_OBSERVE}
 REQUIRE_GENERATED: ${REQUIRE_GENERATED}
 CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}
 CMAKE_C_COMPILER: ${CMAKE_C_COMPILER}
@@ -385,3 +397,6 @@ message(STATUS "  MODEL_DIR        = ${PYLATKMC_MODEL_DIR}")
 message(STATUS "  GEN_DIR          = ${PYLATKMC_GEN_DIR}")
 message(STATUS "  generated .c     = ${_n_gen_c} file(s)")
 message(STATUS "  CMAKE_BUILD_TYPE = ${CMAKE_BUILD_TYPE}")
+if(PYLATKMC_OBSERVE)
+    message(STATUS "  PYLATKMC_OBSERVE = ON")
+endif()

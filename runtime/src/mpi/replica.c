@@ -99,6 +99,9 @@ static void write_per_rank_summary(const char *path, const ReplicaContext *rep,
 #ifdef PYLATKMC_INCREMENTAL_ORACLE
                                     , const Incremental *inc
 #endif
+#ifdef PYLATKMC_OBSERVE
+                                    , const Observe *obs
+#endif
                                     )
 {
     FILE *fp = fopen(path, "w");
@@ -132,6 +135,13 @@ static void write_per_rank_summary(const char *path, const ReplicaContext *rep,
                 (unsigned long long)s->n_detached_removed[SP_FE],
                 (unsigned long long)s->n_detached_removed[SP_CR]);
     }
+#ifdef PYLATKMC_OBSERVE
+    /* Only when something non-default is set, so a keys-off summary.json is
+     * byte-identical to a build without PYLATKMC_OBSERVE. */
+    if (cfg->stop_rule == KMC_STOP_SAMPLE_AFTER_MAX_TIME)
+        fputs("  \"stop_rule\": \"sample_after_max_time\",\n", fp);
+    observe_write_summary(obs, fp);
+#endif
     fprintf(fp,
             "  \"run_rc\": %d,\n"
 #ifdef PYLATKMC_INCREMENTAL
@@ -251,6 +261,9 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
         .log_path      = log_path,
         .summary_path  = summary_path,
         .rng_replay_path = (cfg->rng_replay_path[0] ? cfg->rng_replay_path : NULL),
+#ifdef PYLATKMC_OBSERVE
+        .stop_rule     = cfg->stop_rule,
+#endif
     };
     KmcContext ctx = {
         .lat = &lat, .st = &st, .as = as, .af = af, .rng = &rng,
@@ -266,7 +279,26 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
         printf("[rank %d] detached removal every %llu steps\n",
                rep->rank, (unsigned long long)cfg->detached_removal_every);
 
+#ifdef PYLATKMC_OBSERVE
+    /* Observation streams (all keys off: ctx.obs stays NULL, no files). */
+    ObserveConfig obs_cfg = {
+        .out_dir           = rep->out_dir,
+        .event_counts      = cfg->observe_event_counts,
+        .fixed_clock_count = cfg->observe_fixed_clock_count,
+        .fixed_clock_hz    = cfg->observe_fixed_clock_hz,
+        .temperature_K     = cfg->temperature_K,
+    };
+    /* A bad stop rule fails before observe_open creates any file. */
+    int run_rc = kmc_check_stop_rule(&run_cfg);
+    if (run_rc == 0) run_rc = observe_open(&ctx.obs, &obs_cfg, &lat);
+    if (run_rc == 0) run_rc = kmc_run(&ctx);
+    /* Final "stop" row and closes; a failed close fails the run, a trapped
+     * one (-ENODATA, which exits 0) included. */
+    int obs_close_rc = observe_close(ctx.obs, &st);
+    if (obs_close_rc != 0 && (run_rc == 0 || run_rc == -ENODATA)) run_rc = obs_close_rc;
+#else
     int run_rc = kmc_run(&ctx);
+#endif
 
     /* Compute mean MSD across vacancies. */
     double msd_sum_A2 = 0.0;
@@ -286,10 +318,18 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
     /* motif_counts / direction_counts are zeroed (cube-era fields, kept for
      * MPI-ABI compatibility but no longer populated in v0.2). */
 
-#ifdef PYLATKMC_INCREMENTAL_ORACLE
+#if defined(PYLATKMC_INCREMENTAL_ORACLE) && defined(PYLATKMC_OBSERVE)
+    write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg,
+                           ctx.inc, ctx.obs);
+#elif defined(PYLATKMC_INCREMENTAL_ORACLE)
     write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg, ctx.inc);
+#elif defined(PYLATKMC_OBSERVE)
+    write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg, ctx.obs);
 #else
     write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K, cfg);
+#endif
+#ifdef PYLATKMC_OBSERVE
+    observe_free(ctx.obs);
 #endif
 #ifdef PYLATKMC_INCREMENTAL
     incremental_free(ctx.inc);

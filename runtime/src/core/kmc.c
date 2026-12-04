@@ -227,6 +227,13 @@ int kmc_step_once(KmcContext *ctx,
         if (rc != 0) return rc;
 #endif
 
+#ifdef PYLATKMC_OBSERVE
+        /* Stages the pre-event state for fixed-clock snapshots due before this
+         * draw's time; they are written only once a draw is accepted. */
+        rc = observe_before_event(ctx->obs, ctx->st, ctx->st->time_s + dt);
+        if (rc != 0) return rc;
+#endif
+
         /* 8. Apply. */
         if (apply_event(ctx, proc, site) == 0) break;
 
@@ -255,16 +262,54 @@ int kmc_step_once(KmcContext *ctx,
     ctx->st->time_s += dt;
     ctx->st->step   += 1;
 
+#ifdef PYLATKMC_OBSERVE
+    /* The accepted event only: its staged snapshots, then one count, before
+     * any detached removal. */
+    int obs_rc = observe_after_event(ctx->obs, ctx->st, proc);
+    if (obs_rc != 0) return obs_rc;
+#endif
+
     if (out_proc) *out_proc = proc;
     if (out_site) *out_site = site;
     if (out_dt)   *out_dt   = dt;
     return 0;
 }
 
+#ifdef PYLATKMC_OBSERVE
+/* Nonzero if a native output stream lost a write or cannot flush. */
+static int native_stream_failed(FILE *fp)
+{
+    return fp && (fflush(fp) != 0 || ferror(fp));
+}
+#endif
+
+#ifdef PYLATKMC_OBSERVE
+int kmc_check_stop_rule(const KmcRunConfig *cfg)
+{
+    if (!cfg) return -EINVAL;
+    if (cfg->stop_rule != KMC_STOP_MAX_TIME && cfg->stop_rule != KMC_STOP_SAMPLE_AFTER_MAX_TIME) {
+        fprintf(stderr, "kmc_run: unknown run.stop_rule (%d)\n", cfg->stop_rule);
+        return -EINVAL;
+    }
+    if (cfg->stop_rule == KMC_STOP_SAMPLE_AFTER_MAX_TIME
+        && (cfg->sample_every == 0 || !(cfg->max_time_s > 0.0))) {
+        fprintf(stderr, "kmc_run: run.stop_rule = sample_after_max_time needs "
+                        "run.sample_every > 0 and run.max_time_s > 0\n");
+        return -EINVAL;
+    }
+    return 0;
+}
+#endif
+
 int kmc_run(KmcContext *ctx)
 {
     if (!ctx || !ctx->cfg) return -EINVAL;
     const KmcRunConfig *cfg = ctx->cfg;
+
+#ifdef PYLATKMC_OBSERVE
+    int stop_rc = kmc_check_stop_rule(cfg);  /* replica_run checked it already */
+    if (stop_rc != 0) return stop_rc;
+#endif
 
 #ifndef PYLATKMC_HOP_MIN_FINAL_COORDINATION
     /* proclist.h defines this macro only when every hop carries the landing-
@@ -307,7 +352,15 @@ int kmc_run(KmcContext *ctx)
 
     int last_rc = 0;
     while (ctx->st->step < cfg->max_steps) {
+#ifdef PYLATKMC_OBSERVE
+        /* sample_after_max_time: past the horizon, stop only at a native
+         * sample step, so the last frame written lies beyond max_time_s. */
+        if (cfg->max_time_s > 0 && ctx->st->time_s >= cfg->max_time_s
+            && (cfg->stop_rule != KMC_STOP_SAMPLE_AFTER_MAX_TIME
+                || ctx->st->step % cfg->sample_every == 0)) break;
+#else
         if (cfg->max_time_s > 0 && ctx->st->time_s >= cfg->max_time_s) break;
+#endif
 
         int32_t proc_done = -1, site_done = -1;
         double  dt_done   = 0.0;
@@ -351,9 +404,25 @@ int kmc_run(KmcContext *ctx)
                                      (cfg->detached_removal_every > 0)
                                          ? ctx->st->n_detached_removed : NULL);
             }
+#ifdef PYLATKMC_OBSERVE
+            if (ctx->obs) {
+                int obs_rc = observe_sample(ctx->obs, ctx->st);
+                if (obs_rc == 0 && (native_stream_failed(xyz.fp)
+                                    || native_stream_failed(out_log.fp)))
+                    obs_rc = -EIO;
+                if (obs_rc != 0) { last_rc = obs_rc; break; }
+            }
+#endif
         }
     }
 
+#ifdef PYLATKMC_OBSERVE
+    /* A trap ends a run normally (exit 0), so it must not hide a failed
+     * native write: -EIO replaces -ENODATA as it replaces 0. */
+    if (ctx->obs && (last_rc == 0 || last_rc == -ENODATA)
+        && (native_stream_failed(xyz.fp) || native_stream_failed(out_log.fp)))
+        last_rc = -EIO;
+#endif
     xyz_close(&xyz);
     pykmc_out_close(&out_log);
     return last_rc;

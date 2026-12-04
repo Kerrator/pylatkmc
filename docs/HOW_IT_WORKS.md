@@ -536,6 +536,83 @@ generated sources, the derived header and the binary. When building from a
 source archive, supply its revision with `-DPYLATKMC_BUILD_HASH=<commit>`.
 Use a fresh output directory for each comparison.
 
+### Observation hooks (optional build, off by default)
+
+A build with `-DPYLATKMC_OBSERVE=ON` can write extra per-replica files. It
+reads state only (no RNG draw, rate or state change), so `trajkmc.xyz` and
+`pykmc.out` stay byte-identical to a build without the option. Every key
+defaults to off; with all of them off nothing extra is written and
+`summary.json` is unchanged too. A build without the option prints
+`unknown key` for these keys and ignores them.
+
+```ini
+[run]
+stop_rule = sample_after_max_time  # default: max_time
+
+[observe]
+event_counts = 1           # event_counts.csv
+fixed_clock_count = 20     # fixed_clock.{csv,xyz}: targets k / fixed_clock_hz,
+fixed_clock_hz = 400.0     #   k = 1..20; hz must be > 0 when count > 0
+```
+
+| File (in `replica_NNNN/`) | Contents |
+|---|---|
+| `event_counts.csv` | Header `sample,target_s,step,event_time_s,<channel...>`. One cumulative count per observation channel. Rows: `fixed` at each fixed-clock target (pre-event counts), `native` at each `sample_every` step, `stop` once at the end. There is **no initial `native` row**: native rows start at step `sample_every`, and every count before the first row is zero. A `fixed` row can have step 0, though: a target that falls before the first event shows the initial state (step 0, all counts 0). Counts increment once per accepted step, before detached removal, so each row's counts sum to its `step`. A draw that is rejected, removed and drawn again (a full vacancy list, say) is never counted. |
+| `fixed_clock.xyz` | At each target t_k, the configuration that holds at t_k: the state before the first event later than t_k. At an exact tie the event is applied first. Frames keep the state's own `time=`. |
+| `fixed_clock.csv` | `target_s,state_step,state_since_s,next_event_s` per frame. `next_event_s` is the accepted event's time; rejected draws never show. Snapshots due in a step are staged from the pre-event state and written once its event is accepted, so a step that ends in a trap writes none. |
+
+Channels come from each Process's `channel` label. The translator labels per
+mover species: a hop is `<family_id>_<mover>` (e.g. `bulk_1NN_inplane_ni`,
+`bulk_1NN_inplane_fe`), dissolution `dissolution_<mover>`
+(`translator.observation_channel`, mover lower-cased, made a C identifier).
+A Process built without a label gets its `family_id`. Codegen numbers the
+distinct labels in sorted order (no hashing) and emits the table into
+`proclist.h`; it rejects a label that is not a C identifier, since the names
+go into C string literals. Making labels identifiers is many-to-one (`a-b`
+and `a.b` both give `a_b_ni`; movers `Ni` and `NI` of one family both end
+in `_ni`), so
+codegen also fails when two distinct (family_id, mover) pairs would share a
+default label (`translator.observation_channel_collisions`); rename the family
+or give its Processes an explicit `channel`. An explicit label shared on
+purpose is allowed. `pylatkmc-gen info <spec>` lists the channels.
+
+A `proclist.h` written without the Process list (`_build_proclist_h(spec)`,
+as older out-of-repo generators do) has no channel table, and an observe
+build of it stops at the `#error` in `observe.c`. The committed
+`tests/fixtures/reach/tier1_nife_w9/generated/proclist.h` is one: build that
+model with `PYLATKMC_OBSERVE` off, or regenerate it with a generator that
+passes the Process list.
+
+`run.stop_rule = sample_after_max_time` keeps stepping past `max_time_s` up
+to the first `sample_every` step, so the last `trajkmc.xyz` frame lies
+beyond the horizon. It needs `sample_every > 0` and `max_time_s > 0`.
+`max_steps` still caps the run.
+
+The `[observe]` values and `run.stop_rule` are parsed strictly: `event_counts`
+must be `0` or `1`, `fixed_clock_count` a non-negative integer that fits in
+64 bits (no sign), `fixed_clock_hz` a finite number, `stop_rule` one of the two
+names, each with nothing after it. Anything else fails `input_config_load`
+(`-22`): every rank exits 1 and no replica folder is touched. So does any
+other key in `[observe]` (a misspelling such as `event_count` would otherwise
+leave its stream off without a word), and any `section.key` of 128 or more
+characters, which the reader cannot hold (`set_key` returns `-22`). A build
+without the option still warns about unknown keys and skips them, and skips
+overlong ones silently, as before.
+
+Other failures set the replica's `run_rc` and the job exits 1. `-22` (EINVAL)
+means a bad setting: `sample_after_max_time` without its two keys (checked
+before any observation file is opened, so none is left behind), or
+`fixed_clock_hz <= 0` with a nonzero count. `-5` (EIO) means an observation
+file could not be opened, written, flushed or closed. While observing,
+`trajkmc.xyz` and `pykmc.out` are also flush-checked at each sample and at the
+end, so a failed native write is `-5` as well. A trap does not hide either: a
+run that ends with no event left (`-ENODATA`, normally exit 0) but whose
+observation files fail to close, or whose native streams fail the final
+flush check, reports `-5` and exits 1. `-34` (ERANGE) means a target
+was already passed. `summary.json` gains an `"observe"` object (channel
+totals, frames written) only when a key is on, and `"stop_rule"` only when
+it is not the default.
+
 ## Stage 8 — pykmc.out logged
 
 For our example step at step=100:

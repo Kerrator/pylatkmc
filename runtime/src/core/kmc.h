@@ -11,6 +11,20 @@
 #ifdef PYLATKMC_INCREMENTAL
 #include "incremental.h"
 #endif
+#ifdef PYLATKMC_OBSERVE
+#include "observe.h"
+
+/* run.stop_rule (PYLATKMC_OBSERVE builds). MAX_TIME (default): stop before the
+ * first step that starts at or past max_time_s. SAMPLE_AFTER_MAX_TIME: keep
+ * stepping until the first native sample step (step % sample_every == 0) at or
+ * past max_time_s, so the last trajkmc.xyz frame lies beyond the horizon; needs
+ * sample_every > 0 and max_time_s > 0, else kmc_run returns -EINVAL. max_steps
+ * still caps both. */
+typedef enum {
+    KMC_STOP_MAX_TIME = 0,
+    KMC_STOP_SAMPLE_AFTER_MAX_TIME = 1,
+} KmcStopRule;
+#endif
 
 /* Per-run config (paths, step caps). Same shape as M1; just the meaning
  * of which paths are read changed (no .kmcrt anymore). */
@@ -28,6 +42,12 @@ typedef struct {
 
     /* Hook for cross-validation; currently unused. */
     const char *rng_replay_path;
+
+#ifdef PYLATKMC_OBSERVE
+    /* Appended last: earlier fields keep their offsets. A KmcStopRule; any
+     * other value makes kmc_run return -EINVAL. */
+    int         stop_rule;
+#endif
 } KmcRunConfig;
 
 /* Per-run context. Shapes for v0.2 (pattern-DB):
@@ -59,6 +79,13 @@ typedef struct {
     /* Initially NULL. Created on the first step and released by its caller. */
     Incremental      *inc;
 #endif
+
+#ifdef PYLATKMC_OBSERVE
+    /* Appended last: earlier fields keep their offsets. NULL = not observing.
+     * Opened and closed by the caller (observe_open / observe_close);
+     * kmc_step_once and kmc_run only call its hooks. */
+    Observe          *obs;
+#endif
 } KmcContext;
 
 /* One rejection-free step:
@@ -87,6 +114,14 @@ typedef struct {
  * reference table or pair lists returns -ENOMEM.
  * An oracle mismatch or an enrolled site missing from the replay traversal
  * returns -EILSEQ.
+ *
+ * With PYLATKMC_OBSERVE and ctx->obs set, observe_before_event runs after each
+ * selection and before each apply attempt (it stages the pre-event state for
+ * fixed-clock snapshots), and observe_after_event once after an accepted step
+ * (writes those snapshots with the accepted event's time, then counts the
+ * channel). A rejected draw is never counted or written. Their errors (-EIO,
+ * -ERANGE, -EINVAL) are returned. They read state only and draw no random
+ * numbers.
  */
 int kmc_step_once(KmcContext *ctx,
                   int32_t *out_proc, int32_t *out_site, double *out_dt);
@@ -97,7 +132,19 @@ int kmc_step_once(KmcContext *ctx,
  * connected to the bottom layer are removed (state_remove_detached); a
  * negative return from it aborts the run with that code. With K > 0 and no
  * PYLATKMC_HOP_MIN_FINAL_COORDINATION in proclist.h (an ungated model), one
- * warning is printed on stderr at the start of the run. */
+ * warning is printed on stderr at the start of the run.
+ *
+ * PYLATKMC_OBSERVE builds also honour cfg->stop_rule (KmcStopRule), and with
+ * ctx->obs set write an observation row at each sample step and flush-check
+ * trajkmc.xyz and pykmc.out there and at the end (-EIO on failure). */
 int kmc_run(KmcContext *ctx);
+
+#ifdef PYLATKMC_OBSERVE
+/* 0, or -EINVAL (with a stderr line) if cfg->stop_rule is not a KmcStopRule
+ * or is sample_after_max_time without sample_every > 0 and max_time_s > 0.
+ * replica_run calls it before observe_open, so a bad rule creates no
+ * observation file; kmc_run calls it again. */
+int kmc_check_stop_rule(const KmcRunConfig *cfg);
+#endif
 
 #endif /* LATKMC_KMC_H */

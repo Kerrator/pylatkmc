@@ -6,6 +6,42 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef PYLATKMC_OBSERVE
+#include <math.h>
+#include "kmc.h"   /* KmcStopRule */
+
+/* Strict parsers for the [observe] keys: the whole value must parse. */
+static int parse_u64_strict(const char *qual, const char *val, uint64_t *out)
+{
+    char *end = NULL;
+    errno = 0;
+    /* strtoull takes "-1" and wraps it; a sign is never a count. */
+    if (*val == '\0' || *val == '-' || *val == '+' || isspace((unsigned char)*val))
+        goto bad;
+    unsigned long long v = strtoull(val, &end, 10);
+    if (errno == ERANGE || end == val || *end != '\0') goto bad;
+    *out = (uint64_t)v;
+    return 0;
+bad:
+    fprintf(stderr, "input_config_load: %s = '%s' is not a non-negative integer "
+                    "that fits in 64 bits\n", qual, val);
+    return -EINVAL;
+}
+
+static int parse_double_strict(const char *qual, const char *val, double *out)
+{
+    char *end = NULL;
+    errno = 0;
+    double v = strtod(val, &end);
+    if (*val == '\0' || end == val || *end != '\0' || errno == ERANGE || !isfinite(v)) {
+        fprintf(stderr, "input_config_load: %s = '%s' is not a finite number\n", qual, val);
+        return -EINVAL;
+    }
+    *out = v;
+    return 0;
+}
+#endif
+
 /* Minimal INI parser. Supported syntax:
  *   [section]
  *   key = value    # or ; comment
@@ -55,6 +91,38 @@ static int set_key(InputConfig *cfg, const char *section, const char *key, const
         cfg->detached_removal_every = strtoull(val, NULL, 10);
     else if (strcmp(qual, "validation.rng_replay_path") == 0)
         snprintf(cfg->rng_replay_path, sizeof cfg->rng_replay_path, "%s", val);
+#ifdef PYLATKMC_OBSERVE
+    else if (strcmp(qual, "observe.event_counts") == 0) {
+        uint64_t v = 0;
+        if (parse_u64_strict(qual, val, &v) != 0) return -EINVAL;
+        if (v > 1) {
+            fprintf(stderr, "input_config_load: observe.event_counts = '%s' is not 0 or 1\n", val);
+            return -EINVAL;
+        }
+        cfg->observe_event_counts = v;
+    }
+    else if (strcmp(qual, "observe.fixed_clock_count") == 0)
+        return parse_u64_strict(qual, val, &cfg->observe_fixed_clock_count);
+    else if (strcmp(qual, "observe.fixed_clock_hz") == 0)
+        return parse_double_strict(qual, val, &cfg->observe_fixed_clock_hz);
+    else if (strcmp(qual, "run.stop_rule") == 0) {
+        if (strcmp(val, "max_time") == 0)
+            cfg->stop_rule = KMC_STOP_MAX_TIME;
+        else if (strcmp(val, "sample_after_max_time") == 0)
+            cfg->stop_rule = KMC_STOP_SAMPLE_AFTER_MAX_TIME;
+        else {
+            fprintf(stderr, "input_config_load: run.stop_rule '%s' is not "
+                            "max_time or sample_after_max_time\n", val);
+            return -EINVAL;
+        }
+    }
+    else if (strcmp(section, "observe") == 0) {
+        /* A misspelt [observe] key would leave its stream off without a word. */
+        fprintf(stderr, "input_config_load: unknown key '%s' (the [observe] keys are "
+                        "event_counts, fixed_clock_count and fixed_clock_hz)\n", qual);
+        return -EINVAL;
+    }
+#endif
     else {
         fprintf(stderr, "input_config_load: unknown key '%s'\n", qual);
         /* Non-fatal; unknown keys are ignored. */
@@ -124,7 +192,21 @@ int input_config_load(InputConfig *out, const char *path)
         *eq = 0;
         char *key = s;       rstrip(key);
         char *val = eq + 1;  val = lstrip(val); rstrip(val);
+#ifdef PYLATKMC_OBSERVE
+        /* Fails here: a bad [observe] value or run.stop_rule, an unknown
+         * [observe] key, and a section.key of 128+ characters (set_key's
+         * buffer). Without the option set_key's result is ignored, as it
+         * always was, so those are skipped (unknown keys with a warning). */
+        int key_rc = set_key(out, section, key, val);
+        if (key_rc != 0) {
+            fprintf(stderr, "input_config_load: %s:%d: rejected '%s.%s'\n",
+                    path, lineno, section, key);
+            fclose(fp);
+            return key_rc;
+        }
+#else
         set_key(out, section, key, val);
+#endif
     }
     /* A read error (a folder, say) must not pass as a file of all defaults. */
     if (ferror(fp)) {

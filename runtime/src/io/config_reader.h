@@ -43,6 +43,23 @@ typedef struct {
 
     /* [validation] */
     char     rng_replay_path[512];   /* optional; empty if unused */
+
+#ifdef PYLATKMC_OBSERVE
+    /* Appended last so earlier fields keep their offsets. All default off;
+     * see runtime/src/core/observe.h. In builds without PYLATKMC_OBSERVE
+     * these keys are unknown keys: warned about and ignored. With it they are
+     * parsed strictly: a value that is not wholly a number of the right kind
+     * (event_counts 0 or 1; fixed_clock_count a non-negative integer that
+     * fits in 64 bits, no sign; fixed_clock_hz a finite number) fails
+     * input_config_load with -EINVAL, and so do any other [observe] key (a
+     * misspelling such as observe.event_count) and any section.key of 128
+     * or more characters, which set_key cannot hold. */
+    uint64_t observe_event_counts;      /* [observe] event_counts (0/1) */
+    uint64_t observe_fixed_clock_count; /* [observe] fixed_clock_count */
+    double   observe_fixed_clock_hz;    /* [observe] fixed_clock_hz */
+    int      stop_rule;                 /* [run] stop_rule: a KmcStopRule (kmc.h); any other
+                                         * value fails input_config_load (-EINVAL) */
+#endif
 } InputConfig;
 
 int input_config_load(InputConfig *out, const char *path);

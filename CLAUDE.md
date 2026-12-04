@@ -151,6 +151,33 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
 - **Bystanders are a stub** — `_expand_bystanders` raises; non-scalar `rate_constant` raises.
   Today's catalogue emits none, so these hard-fail only if a future catalogue adds species-count
   axes.
+- **Observation hooks (`-DPYLATKMC_OBSERVE`, default OFF) must leave OFF builds untouched.** An
+  OFF Release binary is sha256-identical to one built before the option: every use is under
+  `#ifdef PYLATKMC_OBSERVE`, `observe.c` is empty without it, and the channel table at the end of
+  `proclist.h` is inside `#ifdef PYLATKMC_OBSERVE_TABLES`, which only `observe.c` defines. New
+  struct fields (`KmcContext.obs`, `KmcRunConfig.stop_rule`, `InputConfig.observe_*`/`.stop_rule`)
+  are appended **last** under the `#ifdef` (ctypes tests read struct prefixes); nothing goes into
+  `ReplicaStats` (MPI_BYTE gather). Channel labels never reach `proclist.c`: relabelling changes
+  `proclist.h` only. Counts increment once per **accepted** step (before detached removal), so their
+  sum equals `st->step`; inside Step 3's redraw loop `observe_before_event` runs before every apply
+  attempt but only stages the pre-event state, and `observe_after_event` (after the loop) writes the
+  staged fixed-clock snapshots with the accepted draw's time — a rejected draw is never counted or
+  written. `event_counts.csv` has no initial *native* row, but a fixed-clock target before the
+  first event gives `fixed` rows at step 0 (all counts 0). Hop channels are per mover
+  (`<family_id>_<mover>`, `translator.observation_channel`); labels must be C identifiers (codegen
+  re-checks), and codegen **fails** if sanitising makes two (family_id, mover) pairs share a
+  default label (`a-b`/`a.b`, `Ni`/`NI`; `observation_channel_collisions`); an explicit shared
+  label is not a collision. `[observe]` values, `run.stop_rule`, any unknown `[observe]` key
+  (e.g. `observe.event_count`) and any `section.key` of 128+ characters (`set_key` returns
+  `-EINVAL`) fail `input_config_load`; that propagation is OBSERVE-only, so OFF builds still ignore
+  `set_key`'s return (unknown and overlong keys are skipped). `kmc_check_stop_rule` runs before
+  `observe_open`. A trap does not mask an I/O error: a failed observation close or native-stream
+  flush turns `-ENODATA` into `-EIO` (exit 1). Hooks read state only — no RNG draw — so native
+  outputs stay byte-identical while observing. `_build_proclist_h(spec)` without the Process list
+  emits no channel table, and an OBSERVE build of that header fails at compile time: the
+  committed `tests/fixtures/reach/tier1_nife_w9/generated/proclist.h` is such a header (its
+  out-of-repo generator does not pass the Process list), so `-DPYLATKMC_OBSERVE=ON` with that
+  model hits the `#error` in `observe.c`. Don't paste a channel table into it by hand.
 - **Inert INI keys**: `summary_every` (`summary.json` is written once at end only),
   `rng_replay_path`, and `ratetable_path` are accepted but never acted on.
 
@@ -168,12 +195,15 @@ ruff check pylatkmc/ tests/ tools/ && mypy pylatkmc/     # ruff = hard gate; myp
 - `-DMODEL` is a **CACHED** cmake var (default `ni_fe_cr_v1`) — re-run the configure step when
   switching models. `REQUIRE_GENERATED=ON` (default) hard-fails if `generated/` has no `.c`.
 - Outputs: `<output_root>/replica_NNNN/` (`trajkmc.xyz`, `pykmc.out`, `summary.json`) + rank-0
-  `aggregate_summary.json`. `pykmc.out` columns (space-delimited, 9):
+  `aggregate_summary.json`. OBSERVE builds may add `event_counts.csv`, `fixed_clock.{csv,xyz}`
+  (`docs/HOW_IT_WORKS.md`, "Observation hooks"). `pykmc.out` columns (space-delimited, 9):
   `step time_s dt_s n_vac k_tot k_event Ea_eV proc_id site` — **no** motif/direction column.
   Full INI key list: `set_key` in `runtime/src/io/config_reader.c`.
 - Exit status (`runtime/src/main.c`, the same on every rank): **0** = every replica completed
   or trapped. A trap (`run_rc` = `-ENODATA`, no event left) still exits 0 but **is counted in
-  `n_failed`**, so read `run_rc`, not just the status. **1** = any replica failed (setup or
+  `n_failed`**, so read `run_rc`, not just the status. In an OBSERVE build a trap that also lost
+  a write (observation file close, or a native-stream flush) is `-EIO` instead, so it exits 1.
+  **1** = any replica failed (setup or
   inside `kmc_run`), any rank failed startup, or `aggregate_summary.json` could not be written.
   **2** = usage (a rank was given no input file). Startup failures run no replica.
 - Build the `.kmcinit` referenced by `paths.initconfig_path` with `tools/build_initial_config.py`
