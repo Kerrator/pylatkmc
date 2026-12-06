@@ -13,6 +13,11 @@ here instead, from the same library calls the Pub 3 / Pub 4 drivers
 * dissolution Processes are kept for the ``--dissolver`` species only.
 * ``proclist.h`` gets the Process list, so it carries the observation channel
   table and, when the spec gates hops, the landing-site macro.
+* each mover gets exactly one hop family, and every non-Vacant species must get one
+  (so propensities never add across families and no species is silently frozen).
+* the "Regenerate with" line of both files names this command, not ``pylatkmc-gen``
+  (which skips unknown families such as ``hop_ni``, emitting no hops, and lets
+  every species dissolve). Both files are rendered before either is written.
 
 Examples::
 
@@ -61,16 +66,16 @@ def main(argv: list[str] | None = None) -> int:
     rows = load_family_rate_table(spec.rate_data.family_table)
     known = {r.family_id for r in rows}
     procs = []
-    seen: set[tuple[str, str]] = set()
+    family_of: dict[str, str] = {}
     for family, movers in args.hop:
         if family not in known:
             ap.error(f"family {family!r} not in {spec.rate_data.family_table} ({sorted(known)})")
         for mover in movers:
             if mover not in hoppers:
                 ap.error(f"mover {mover!r} is not a spec species {hoppers}")
-            if (family, mover) in seen:
-                ap.error(f"{family}={mover} given twice")
-            seen.add((family, mover))
+            if mover in family_of:
+                ap.error(f"mover {mover!r} mapped twice ({family_of[mover]}, {family})")
+            family_of[mover] = family
             hop = translate_simple_hop_family(
                 rows,
                 family,
@@ -84,9 +89,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"hops[{family}/{mover}]: {len(hop)} Processes")
             procs += hop
-    missing = [s for s in hoppers if s not in {m for _, m in seen}]
+    missing = [s for s in hoppers if s not in family_of]
     if missing:
-        print(f"note: species {missing} get no hop Processes")
+        ap.error(f"species {missing} have no hop family (map each with --hop)")
 
     diss_all = codegen._build_dissolution_processes(spec, spec.dissolution)
     diss = [p for p in diss_all if p.actions[0].before == args.dissolver]
@@ -96,10 +101,24 @@ def main(argv: list[str] | None = None) -> int:
     names = [p.name for p in procs]
     if len(names) != len(set(names)):
         ap.error("duplicate Process names")
+    hop_args = " ".join(f"--hop {f}={','.join(m)}" for f, m in args.hop)
+    template_note = f"Regenerate with `pylatkmc-gen build {spec.name}.kmcspec.toml`."
+    note = (
+        f"Regenerate with `python tools/gen_mapped_hop_model.py {spec.name}.kmcspec.toml "
+        f"{hop_args} --dissolver {args.dissolver}`; NOT pylatkmc-gen."
+    )
+    rendered = {}
+    for name, text in (
+        ("proclist.c", codegen._build_proclist_c(procs, spec)),
+        ("proclist.h", codegen._build_proclist_h(spec, procs)),
+    ):
+        if text.count(template_note) != 1:
+            ap.error(f"{name}: expected one {template_note!r} line to rewrite")
+        rendered[name] = text.replace(template_note, note)
     out_dir = args.out or args.spec.resolve().parent / "generated"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "proclist.c").write_text(codegen._build_proclist_c(procs, spec))
-    (out_dir / "proclist.h").write_text(codegen._build_proclist_h(spec, procs))
+    for name, text in rendered.items():
+        (out_dir / name).write_text(text)
     print(f"{spec.name}: {len(procs)} total Processes -> {out_dir}")
     return 0
 
