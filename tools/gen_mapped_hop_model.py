@@ -103,8 +103,11 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("duplicate Process names")
     hop_args = " ".join(f"--hop {f}={','.join(m)}" for f, m in args.hop)
     template_note = f"Regenerate with `pylatkmc-gen build {spec.name}.kmcspec.toml`."
+    repo = Path(__file__).resolve().parents[1]
+    spec_file = args.spec.resolve()
+    shown = spec_file.relative_to(repo) if spec_file.is_relative_to(repo) else spec_file
     note = (
-        f"Regenerate with `python tools/gen_mapped_hop_model.py {spec.name}.kmcspec.toml "
+        f"Regenerate from the repo root with `python tools/gen_mapped_hop_model.py {shown} "
         f"{hop_args} --dissolver {args.dissolver}`; NOT pylatkmc-gen."
     )
     rendered = {}

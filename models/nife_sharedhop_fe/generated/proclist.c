@@ -1,6 +1,6 @@
 /* proclist.c — GENERATED from nife_sharedhop_fe.kmcspec.toml.
  *
- * DO NOT EDIT. Regenerate with `python tools/gen_mapped_hop_model.py nife_sharedhop_fe.kmcspec.toml --hop hop_fe=Ni,Fe --dissolver Fe`; NOT pylatkmc-gen.
+ * DO NOT EDIT. Regenerate from the repo root with `python tools/gen_mapped_hop_model.py models/nife_sharedhop_fe/nife_sharedhop_fe.kmcspec.toml --hop hop_fe=Ni,Fe --dissolver Fe`; NOT pylatkmc-gen.
  *
  * This file is the heart of the pylatkmc v2 pattern-DB runtime: it
  * bundles the per-model Process catalogue (translated from the curated

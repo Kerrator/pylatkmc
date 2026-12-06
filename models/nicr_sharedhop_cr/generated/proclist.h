@@ -1,6 +1,6 @@
 /* proclist.h — GENERATED from nicr_sharedhop_cr.kmcspec.toml.
  *
- * DO NOT EDIT. Regenerate with `python tools/gen_mapped_hop_model.py nicr_sharedhop_cr.kmcspec.toml --hop hop_cr=Ni,Cr --dissolver Cr`; NOT pylatkmc-gen.
+ * DO NOT EDIT. Regenerate from the repo root with `python tools/gen_mapped_hop_model.py models/nicr_sharedhop_cr/nicr_sharedhop_cr.kmcspec.toml --hop hop_cr=Ni,Cr --dissolver Cr`; NOT pylatkmc-gen.
  *
  * Public interface: just enough symbols for the runtime backbone
  * (kmc.c, replica.c, main.c) to call into proclist.c. Internal

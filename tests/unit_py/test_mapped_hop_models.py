@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from pylatkmc import loader
+
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "tools" / "gen_mapped_hop_model.py"
 # model -> (dissolver, shared hop family, (c0, c1) of that family's pooled F4 fit).
@@ -27,6 +29,11 @@ MODELS = {
 }
 # One Process per occupied-neighbour histogram over 2 species, n = 1..9: sum(n + 1) = 54.
 N_DISSOLUTION = sum(n + 1 for n in range(1, 10))
+# Dissolution energy per occupied-neighbour bond, by (dissolver, neighbour species), eV.
+EPS = {
+    "Fe": {"fe": 0.33388, "ni": 0.36357},
+    "Cr": {"cr": 0.47511, "ni": 0.45378},
+}
 
 
 def _generate(model: str, out: Path) -> None:
@@ -80,7 +87,40 @@ def test_hop_barriers_are_species_blind(model: str) -> None:
     for key, (pref, ea) in hops["ni"].items():
         nv1 = int(key.split("__")[0].removeprefix("nv1_"))
         assert float(pref) == 1.0e13
-        assert float(ea) == pytest.approx(max(0.0, c0 + c1 * (12 - nv1)), abs=2e-5), key
+        assert float(ea) == pytest.approx(max(0.0, c0 + c1 * (12 - nv1)), abs=6e-6), key
     assert {k.split("__")[0] for k in hops["ni"]} == {f"nv1_{i}" for i in range(1, 12)}
     header = (REPO / "models" / model / "generated" / "proclist.h").read_text()
     assert f'"{family}_{sp}"' in header and f'"{family}_ni"' in header
+
+
+@pytest.mark.parametrize("model", sorted(MODELS))
+def test_dissolution_law_and_spec_settings(model: str) -> None:
+    dissolver, family, _ = MODELS[model]
+    spec_path = REPO / "models" / model / f"{model}.kmcspec.toml"
+    spec = loader.load(spec_path)
+    assert spec.rate_data.hop_min_final_coordination == 0
+    assert spec.rate_data.temperature_K == 623.0
+    diss = spec.dissolution
+    assert diss is not None and diss.enabled
+    assert diss.rate_law == "clamped"
+    assert (diss.nu_E_Hz, diss.min_coordination, diss.max_coordination) == (1.0e4, 1, 9)
+    text = (REPO / "models" / model / "generated" / "proclist.c").read_text()
+    seen = 0
+    for name, pref, ea, echem in ENTRY.findall(text):
+        if echem != "1":
+            continue
+        counts = {}
+        for part in name.split("__")[2].split("_"):
+            species = part.rstrip("0123456789")
+            counts[species] = int(part[len(species) :])
+        assert 1 <= sum(counts.values()) <= 9
+        assert float(pref) == 1.0e4
+        want = sum(EPS[dissolver][k] * v for k, v in counts.items())
+        assert float(ea) == pytest.approx(want, abs=6e-6), name
+        seen += 1
+    assert seen == N_DISSOLUTION
+    header = (REPO / "models" / model / "generated" / "proclist.h").read_text()
+    assert "PYLATKMC_HOP_MIN_FINAL_COORDINATION" not in header
+    banner = f"--hop {family}=Ni,{dissolver} --dissolver {dissolver}"
+    assert banner in header and banner in text
+    assert banner in spec_path.read_text()

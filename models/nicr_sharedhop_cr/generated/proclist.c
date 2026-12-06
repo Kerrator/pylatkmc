@@ -1,6 +1,6 @@
 /* proclist.c — GENERATED from nicr_sharedhop_cr.kmcspec.toml.
  *
- * DO NOT EDIT. Regenerate with `python tools/gen_mapped_hop_model.py nicr_sharedhop_cr.kmcspec.toml --hop hop_cr=Ni,Cr --dissolver Cr`; NOT pylatkmc-gen.
+ * DO NOT EDIT. Regenerate from the repo root with `python tools/gen_mapped_hop_model.py models/nicr_sharedhop_cr/nicr_sharedhop_cr.kmcspec.toml --hop hop_cr=Ni,Cr --dissolver Cr`; NOT pylatkmc-gen.
  *
  * This file is the heart of the pylatkmc v2 pattern-DB runtime: it
  * bundles the per-model Process catalogue (translated from the curated

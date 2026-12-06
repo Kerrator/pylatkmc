@@ -9,11 +9,11 @@
 #     E_bare = sum eps(Cr, nbr) over occupied 1NN, window n = 1..9, clamped law
 #   - no redeposition, no exchange moves, no bulk vacancy source, hop gate off
 #
-# Run notes: build slabs with tools/build_initial_config.py --composition Ni<a>_Cr<b> (a NiFe
-# slab in the NiCr binary runs with no Cr at all), patch the bottom 2 layers to Ni, set
+# Run notes: build slabs with tools/build_initial_config.py --composition Ni<a>_Cr<b> (a slab of the
+# wrong alloy runs with none of the dissolver at all), patch the bottom 2 layers to Ni, set
 # physics.max_dissolution_events above the dissolvable atom count (default 0 => 4 events), and
-# keep detached removal off (ungated). Decode proc_id with THIS proclist: the Ni and Fe/Cr hop
-# blocks sit in the opposite order from tier1_nife_w9's.
+# keep detached removal off (ungated). Decode proc_id with THIS proclist: the hop blocks may sit
+# in a different order from the species-split tier-1 models'.
 #
 # Regenerate ONLY with this (pylatkmc-gen skips the unknown family hop_ni, so it emits NO hops,
 # and it lets Ni dissolve too):
