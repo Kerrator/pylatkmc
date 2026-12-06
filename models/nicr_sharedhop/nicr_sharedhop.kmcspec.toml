@@ -1,0 +1,55 @@
+# nicr_sharedhop — shared-hop dealloying control (UNENE comparison against Au-Ag Erlebacher).
+#
+# One change from the tier-1 species-split model (Pub 4 tier1_nicr_w9): BOTH species hop with the
+# SAME barrier table, the Ni pooled F4 fit of that alloy (Pub 4 F4-Cr: Ea = -0.53445 + 0.24664 n), so the hop law is
+# species-blind like Erlebacher's n*E_b. Everything else is the tier-1 w9 model:
+#   - NN surface hops, both species, Ea(n) = max(0, c0 + c1*n), n = 12 - nv1,
+#     buckets nv1 = 1..11 (hops uncapped), nu = 1e13 s^-1
+#   - Cr dissolution ONLY (Ni never dissolves), k = nu_E*exp(-(E_bare - phi)/kBT),
+#     E_bare = sum eps(Cr, nbr) over occupied 1NN, window n = 1..9, clamped law
+#   - no redeposition, no exchange moves, no bulk vacancy source, hop gate off
+#
+# Regenerate ONLY with (pylatkmc-gen would emit Ni-only hops and Ni dissolution):
+#   python tools/gen_mapped_hop_model.py models/nicr_sharedhop/nicr_sharedhop.kmcspec.toml --hop hop_ni=Ni,Cr --dissolver Cr
+
+name    = "nicr_sharedhop"
+lattice = "fcc"
+
+species = ["Vacant", "Ni", "Cr"]
+
+[[shells]]
+name = "nn1"
+cutoff_mult = 1.05
+
+[[shells]]
+name = "nn2"
+cutoff_mult = 1.50
+
+# vestigial in v0.3 (loader requires it; nothing consumes it)
+[[key.axes]]
+name = "mover_species"
+kind = "enum"
+max  = 2
+skip_vacant = true
+
+[[key.axes]]
+name  = "n_vac_nn1"
+kind  = "count"
+shell = "nn1"
+match = "vac"
+max   = 8
+
+[rate_data]
+family_table    = "data/hop_table_shared_ni.csv"
+temperature_K   = 623.0          # campaign T; runtime T comes from input.ini (rates are runtime-evaluated)
+k0_Hz           = 1.0e13
+prefactor_style = "constant"
+
+[dissolution]
+enabled          = true
+epsilon_table    = "data/epsilon_table_tier1_nicr_w9.toml"
+nu_E_Hz          = 1.0e4
+default_phi_eV   = 0.0
+min_coordination = 1
+max_coordination = 9
+shell            = "1nn"

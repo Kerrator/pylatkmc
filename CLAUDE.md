@@ -41,8 +41,9 @@ prefactors); **the core never imports it**. Install via `pip install -e ".[inges
 | `ni_example` | self-contained pure-Ni demo; **vendors** its catalogue in `data/` | **yes** — start here |
 | `ni_fe_cr_v1` | production Ni-Fe-Cr | **yes** — vendors `data/rate_lookup_table_family.csv`, a byte-identical copy of `ni_example`'s pure-Ni table (no Fe/Cr rows yet) |
 | `ni_dissolution_demo` | electrochemical dissolution demo; reuses `ni_fe_cr_v1`'s catalogue for hops + an analytical `[dissolution]` family from a local `epsilon_table.toml` | **yes** — `family_table` points at `../ni_fe_cr_v1/data/` |
+| `nife_sharedhop`, `nicr_sharedhop` | dealloying controls: tier-1 NiFe / NiCr w9 models with ONE hop table (that alloy's Ni F4 fit) for both species; only Fe / Cr dissolves | **yes, but only with** `tools/gen_mapped_hop_model.py` (command in each spec header) — `pylatkmc-gen build` would emit Ni-only hops and Ni dissolution |
 
-All three also **compile** standalone from their committed `generated/` proclist. The catalogue
+All of them also **compile** standalone from their committed `generated/` proclist. The catalogue
 producer, [PyKMC_Analysis](https://github.com/Kerrator/PyKMC_Analysis), is a separate public repo
 whose outputs (`rate_lookup_table_family.csv`, `audit_log.csv`, …) are git-ignored, per-user files;
 never point a spec at a sibling checkout — copy a refreshed table into `models/<m>/data/` and commit

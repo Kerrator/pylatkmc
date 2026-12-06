@@ -1,0 +1,20 @@
+# Tier-1 NiFe dissolution energetics — WINDOW-9 VARIANT (A5, 2026-08-25). eps/nu_E byte-identical to epsilon_table_tier1.toml.
+# eps values = slopes of EAM (LKB2017) Fe removal energy vs coordination in
+# the two reference hosts (F4-SUMMARY.md): rms 0.018 / 0.036 eV — the
+# bond-counting law is an excellent model of this potential's removal
+# energetics. Offsets (2.19 / 2.02 eV) are absorbed into the free
+# overpotential-scale zero (phi_model ~ phi_physical + offset), decision 2.
+
+[meta]
+nu_E_Hz = 1.0e4          # Erlebacher-anchored attempt frequency (E2004 p. C617);
+                         # not EAM-derivable; reused byte-identically by P6-P8
+default_phi_eV = 0.0     # phi set at runtime (input.ini [physics])
+min_coordination = 1     # unchanged
+max_coordination = 9      # AMENDMENT A5 (2026-08-25): Artymowicz/(111)-terrace window, dissolution only
+
+[epsilon_eV_per_bond]
+"Fe-Fe" = 0.33388        # F4: Fe removal slope, pure-Fe host (rms 0.036 eV)
+"Fe-Ni" = 0.36357        # F4: Fe removal slope, pure-Ni host (rms 0.018 eV)
+"Ni-Ni" = 0.36357        # UNUSED placeholder (Ni never dissolves; the
+                         # generation driver drops all Ni-mover dissolution
+                         # processes) — present only for table validation

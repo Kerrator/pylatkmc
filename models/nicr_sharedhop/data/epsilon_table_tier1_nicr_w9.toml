@@ -1,0 +1,16 @@
+# Tier-1 NiCr dissolution energetics — WINDOW-9 (Pub 4, P5-Cr, F4-Cr 2026-09-02). Format = pub3 epsilon_table_tier1_w9.toml.
+# eps values = slopes of EAM (LKB2017) Cr removal energy vs coordination in the two reference
+# hosts (F4-SUMMARY.md). Offsets are absorbed into the free overpotential-scale zero
+# (phi_model ~ phi_physical + offset), decision 2.
+
+[meta]
+nu_E_Hz = 1.0e4          # Erlebacher-anchored attempt frequency (E2004 p. C617); reused from Pub 3 byte-identically
+default_phi_eV = 0.0     # phi set at runtime (input.ini [physics])
+min_coordination = 1     # unchanged
+max_coordination = 9     # Artymowicz/(111)-terrace window, dissolution only (Pub-3 A5 adopted as baseline)
+
+[epsilon_eV_per_bond]
+"Cr-Cr" = 0.47511        # F4-Cr: Cr removal slope, pure-Cr fcc host (rms 0.00683 eV, 5 pts)
+"Cr-Ni" = 0.45378        # F4-Cr: Cr removal slope, pure-Ni host (rms 0.01678 eV, 5 pts)
+"Ni-Ni" = 0.45378        # UNUSED placeholder (Ni never dissolves; the generation driver drops all
+                         # Ni-mover dissolution processes) — present only for table validation
