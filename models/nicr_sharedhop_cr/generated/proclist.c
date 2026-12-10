@@ -466,30 +466,30 @@ static const RateConst rate_table[N_PROCS] = {
     [P_hop_cr__nv1_9__nn1_down_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.354660, .is_electrochemical = 0, ._pad = 0 },
     [P_hop_cr__nv1_9__nn1_down_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.354660, .is_electrochemical = 0, ._pad = 0 },
     [P_hop_cr__nv1_9__nn1_down_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.354660, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_px__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_mx__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_py__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_my__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_up_pp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_up_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_up_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_up_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_down_pp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_down_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_down_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_down_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_px__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_mx__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_py__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_my__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_up_pp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_up_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_up_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_up_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_down_pp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_down_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_down_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_down_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_px__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_mx__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_py__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_my__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_up_pp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_up_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_up_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_up_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_down_pp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_down_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_down_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_down_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_px__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_mx__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_py__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_my__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_up_pp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_up_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_up_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_up_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_down_pp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_down_pm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_down_mp__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_down_mm__ni] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
     [P_hop_cr__nv1_1__nn1_px__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 1.773940, .is_electrochemical = 0, ._pad = 0 },
     [P_hop_cr__nv1_1__nn1_mx__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 1.773940, .is_electrochemical = 0, ._pad = 0 },
     [P_hop_cr__nv1_1__nn1_py__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 1.773940, .is_electrochemical = 0, ._pad = 0 },
@@ -598,30 +598,30 @@ static const RateConst rate_table[N_PROCS] = {
     [P_hop_cr__nv1_9__nn1_down_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.354660, .is_electrochemical = 0, ._pad = 0 },
     [P_hop_cr__nv1_9__nn1_down_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.354660, .is_electrochemical = 0, ._pad = 0 },
     [P_hop_cr__nv1_9__nn1_down_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.354660, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_px__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_mx__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_py__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_my__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_up_pp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_up_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_up_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_up_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_down_pp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_down_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_down_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_10__nn1_down_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.177250, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_px__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_mx__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_py__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_my__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_up_pp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_up_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_up_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_up_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_down_pp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_down_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_down_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
-    [P_hop_cr__nv1_11__nn1_down_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.000000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_px__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_mx__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_py__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_my__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_up_pp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_up_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_up_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_up_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_down_pp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_down_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_down_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_10__nn1_down_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_px__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_mx__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_py__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_my__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_up_pp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_up_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_up_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_up_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_down_pp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_down_pm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_down_mp__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
+    [P_hop_cr__nv1_11__nn1_down_mm__cr] = { .prefactor_Hz = 1.0000000000e+13, .Ea_eV = 0.220000, .is_electrochemical = 0, ._pad = 0 },
     [P_dissolution__cr__ni1] = { .prefactor_Hz = 1.0000000000e+04, .Ea_eV = 0.453780, .is_electrochemical = 1, ._pad = 0 },
     [P_dissolution__cr__cr1] = { .prefactor_Hz = 1.0000000000e+04, .Ea_eV = 0.475110, .is_electrochemical = 1, ._pad = 0 },
     [P_dissolution__cr__ni2] = { .prefactor_Hz = 1.0000000000e+04, .Ea_eV = 0.907560, .is_electrochemical = 1, ._pad = 0 },
@@ -4210,665 +4210,681 @@ void touchup_a(const Lattice *lat, const State *st, AvailSites *as, int site) {
             }
             break;
         case SP_VACANT:
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PP]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_up_pp = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PP];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_up_pp = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_pp++;
-                                }
-                            }
+            {
+                /* hoisted anchor counts for op=ge gates: computed once per anchor */
+                int nr_1nn_occupied_at_anchor = -1;  /* sentinel: stub-site mover → no match */
+                {
+                    int _m = site;
+                    if (_m >= 0 && _m < lat->n_sites) {
+                        nr_1nn_occupied_at_anchor = 0;
+                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                            const int _sp = st->species[lat->nn1_indices[_i]];
+                            if (_sp != SP_VACANT && _sp < SP_COUNT) nr_1nn_occupied_at_anchor++;
                         }
-                        if (nr_1nn_vacant_at_nn1_up_pp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_pp__cr, site);
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_up_pp = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PP];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_up_pp = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_pp++;
+                }
+                if (nr_1nn_occupied_at_anchor >= 2) {
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PP]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_up_pp = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PP];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_up_pp = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_pp++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_up_pp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_pp__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_up_pp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_pp__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PM]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_up_pm = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PM];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_up_pm = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_pm++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_up_pp = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PP];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_up_pp = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_pp++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_up_pp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_pp__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_up_pm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_pm__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_up_pm = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PM];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_up_pm = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_pm++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PM]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_up_pm = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PM];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_up_pm = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_pm++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_up_pm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_pm__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_up_pm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_pm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_pm__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MP]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_up_mp = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MP];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_up_mp = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_mp++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_up_pm = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_PM];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_up_pm = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_pm++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_up_pm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_pm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_pm__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_up_mp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_mp__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_up_mp = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MP];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_up_mp = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_mp++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MP]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_up_mp = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MP];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_up_mp = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_mp++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_up_mp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_mp__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_up_mp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_mp__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MM]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_up_mm = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MM];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_up_mm = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_mm++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_up_mp = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MP];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_up_mp = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_mp++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_up_mp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_mp__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_up_mm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_mm__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_up_mm = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MM];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_up_mm = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_mm++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MM]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_up_mm = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MM];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_up_mm = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_mm++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_up_mm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_mm__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_up_mm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_up_mm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_mm__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PY]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_py = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PY];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_py = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_py++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_up_mm = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_UP_MM];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_up_mm = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_up_mm++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_up_mm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_up_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_up_mm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_up_mm__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_py == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_py__cr, site);
-                        if (nr_1nn_vacant_at_nn1_py == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_py__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_py = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PY];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_py = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_py++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PY]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_py = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PY];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_py = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_py++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_py == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_py__cr, site);
+                                if (nr_1nn_vacant_at_nn1_py == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_py__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_py == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_py__ni, site);
-                        if (nr_1nn_vacant_at_nn1_py == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_py__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PX]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_px = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PX];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_px = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_px++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_py = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PY];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_py = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_py++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_py == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_py__ni, site);
+                                if (nr_1nn_vacant_at_nn1_py == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_py__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_px == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_px__cr, site);
-                        if (nr_1nn_vacant_at_nn1_px == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_px__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_px = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PX];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_px = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_px++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PX]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_px = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PX];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_px = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_px++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_px == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_px__cr, site);
+                                if (nr_1nn_vacant_at_nn1_px == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_px__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_px == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_px__ni, site);
-                        if (nr_1nn_vacant_at_nn1_px == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_px__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MY]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_my = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MY];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_my = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_my++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_px = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_PX];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_px = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_px++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_px == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_px__ni, site);
+                                if (nr_1nn_vacant_at_nn1_px == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_px__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_my == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_my__cr, site);
-                        if (nr_1nn_vacant_at_nn1_my == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_my__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_my = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MY];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_my = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_my++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MY]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_my = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MY];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_my = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_my++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_my == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_my__cr, site);
+                                if (nr_1nn_vacant_at_nn1_my == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_my__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_my == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_my__ni, site);
-                        if (nr_1nn_vacant_at_nn1_my == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_my__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MX]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_mx = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MX];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_mx = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_mx++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_my = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MY];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_my = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_my++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_my == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_my__ni, site);
+                                if (nr_1nn_vacant_at_nn1_my == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_my__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_mx == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_mx__cr, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_mx__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_mx = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MX];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_mx = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_mx++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MX]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_mx = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MX];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_mx = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_mx++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_mx == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_mx__cr, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_mx__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_mx == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_mx__ni, site);
-                        if (nr_1nn_vacant_at_nn1_mx == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_mx__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PP]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_down_pp = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PP];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_down_pp = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_pp++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_mx = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_MX];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_mx = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_mx++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_mx == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_mx__ni, site);
+                                if (nr_1nn_vacant_at_nn1_mx == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_mx__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_down_pp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_pp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_pp__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_down_pp = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PP];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_down_pp = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_pp++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PP]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_down_pp = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PP];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_down_pp = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_pp++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_down_pp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_pp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_pp__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_down_pp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_pp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_pp__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PM]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_down_pm = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PM];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_down_pm = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_pm++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_down_pp = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PP];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_down_pp = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_pp++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_down_pp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_pp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_pp__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_down_pm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_pm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_pm__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_down_pm = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PM];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_down_pm = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_pm++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PM]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_down_pm = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PM];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_down_pm = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_pm++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_down_pm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_pm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_pm__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_down_pm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_pm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_pm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_pm__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MP]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_down_mp = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MP];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_down_mp = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_mp++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_down_pm = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_PM];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_down_pm = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_pm++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_down_pm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_pm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_pm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_pm__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_down_mp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_mp__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_mp__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_down_mp = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MP];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_down_mp = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_mp++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MP]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_down_mp = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MP];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_down_mp = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_mp++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_down_mp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_mp__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_mp__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_down_mp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_mp__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_mp__ni, site);
-                    }
-                    break;
-                default: break;
-            }
-            switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MM]]) {
-                case SP_CR:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_down_mm = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MM];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_down_mm = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_mm++;
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_down_mp = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MP];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_down_mp = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_mp++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_down_mp == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_mp__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mp == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_mp__ni, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_down_mm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_mm__cr, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_mm__cr, site);
+                            break;
+                        default: break;
                     }
-                    break;
-                case SP_NI:
-                    {
-                        /* shell-count loops for bucket-key gating */
-                        int nr_1nn_vacant_at_nn1_down_mm = -1;  /* sentinel: stub-site mover → no match */
-                        {
-                            int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MM];
-                            if (_m >= 0 && _m < lat->n_sites) {
-                                nr_1nn_vacant_at_nn1_down_mm = 0;
-                                for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
-                                    if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_mm++;
+                    switch (st->species[lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MM]]) {
+                        case SP_CR:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_down_mm = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MM];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_down_mm = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_mm++;
+                                        }
+                                    }
                                 }
+                                if (nr_1nn_vacant_at_nn1_down_mm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_mm__cr, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_mm__cr, site);
                             }
-                        }
-                        if (nr_1nn_vacant_at_nn1_down_mm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_mm__ni, site);
-                        if (nr_1nn_vacant_at_nn1_down_mm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_mm__ni, site);
+                            break;
+                        case SP_NI:
+                            {
+                                /* shell-count loops for bucket-key gating */
+                                int nr_1nn_vacant_at_nn1_down_mm = -1;  /* sentinel: stub-site mover → no match */
+                                {
+                                    int _m = lat->coord_table[site * N_NEIGHBOUR_CODES + NC_NN1_DOWN_MM];
+                                    if (_m >= 0 && _m < lat->n_sites) {
+                                        nr_1nn_vacant_at_nn1_down_mm = 0;
+                                        for (int _i = lat->nn1_offsets[_m]; _i < lat->nn1_offsets[_m + 1]; ++_i) {
+                                            if (st->species[lat->nn1_indices[_i]] == SP_VACANT) nr_1nn_vacant_at_nn1_down_mm++;
+                                        }
+                                    }
+                                }
+                                if (nr_1nn_vacant_at_nn1_down_mm == 10) avail_sites_add(as, P_hop_cr__nv1_10__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 11) avail_sites_add(as, P_hop_cr__nv1_11__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 1) avail_sites_add(as, P_hop_cr__nv1_1__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 2) avail_sites_add(as, P_hop_cr__nv1_2__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 3) avail_sites_add(as, P_hop_cr__nv1_3__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 4) avail_sites_add(as, P_hop_cr__nv1_4__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 5) avail_sites_add(as, P_hop_cr__nv1_5__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 6) avail_sites_add(as, P_hop_cr__nv1_6__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 7) avail_sites_add(as, P_hop_cr__nv1_7__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 8) avail_sites_add(as, P_hop_cr__nv1_8__nn1_down_mm__ni, site);
+                                if (nr_1nn_vacant_at_nn1_down_mm == 9) avail_sites_add(as, P_hop_cr__nv1_9__nn1_down_mm__ni, site);
+                            }
+                            break;
+                        default: break;
                     }
-                    break;
-                default: break;
+                }
             }
             break;
         default: break;

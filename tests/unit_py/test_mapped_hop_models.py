@@ -4,6 +4,9 @@
 * Both species carry the same hop barriers, one pooled F4 fit (the alloy's Ni fit, or
   the dissolver's own Fe / Cr fit), and only the less-noble species dissolves, over
   the n = 1..9 window.
+* The two NiCr tables floor Ea at 0.22 eV for n = 1, 2, 3 (Fu & Tsong 2000 Ni adatom,
+  interim stand-in for Cr) and set the landing-site gate to 1. NiFe stays ungated
+  and unfloored.
 """
 
 from __future__ import annotations
@@ -20,7 +23,11 @@ from pylatkmc import loader
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "tools" / "gen_mapped_hop_model.py"
 # model -> (dissolver, shared hop family, (c0, c1) of that family's pooled F4 fit).
-# Ea(n) = max(0, c0 + c1 n), n = 12 - nv1 (Pub 3 F4; Pub 4 F4-Cr).
+# Ea_old(n) = max(0, c0 + c1 n), n = 12 - nv1 (Pub 3 F4; Pub 4 F4-Cr).
+# NiCr only: Ea(n) = max(Ea_old(n), NICR_HOP_FLOOR_EV) for n <= 3. The floor is in
+# the vendored CSV (mean/min/max), not in the emitter.
+NICR_HOP_FLOOR_EV = 0.22
+NICR_FLOORED = frozenset({"nicr_sharedhop", "nicr_sharedhop_cr"})
 MODELS = {
     "nife_sharedhop": ("Fe", "hop_ni", (-0.99366, 0.34906)),
     "nicr_sharedhop": ("Cr", "hop_ni", (-0.53445, 0.24664)),
@@ -86,8 +93,12 @@ def test_hop_barriers_are_species_blind(model: str) -> None:
     assert all(n.startswith(f"dissolution__{sp}__") for n in diss)
     for key, (pref, ea) in hops["ni"].items():
         nv1 = int(key.split("__")[0].removeprefix("nv1_"))
+        n = 12 - nv1
+        raw = max(0.0, c0 + c1 * n)
+        # Only n = 1, 2, 3 may leave the unfloored fit, and only on the NiCr tables.
+        want = max(raw, NICR_HOP_FLOOR_EV) if model in NICR_FLOORED and n <= 3 else raw
         assert float(pref) == 1.0e13
-        assert float(ea) == pytest.approx(max(0.0, c0 + c1 * (12 - nv1)), abs=6e-6), key
+        assert float(ea) == pytest.approx(want, abs=6e-6), key
     assert {k.split("__")[0] for k in hops["ni"]} == {f"nv1_{i}" for i in range(1, 12)}
     header = (REPO / "models" / model / "generated" / "proclist.h").read_text()
     assert f'"{family}_{sp}"' in header and f'"{family}_ni"' in header
@@ -98,7 +109,10 @@ def test_dissolution_law_and_spec_settings(model: str) -> None:
     dissolver, family, _ = MODELS[model]
     spec_path = REPO / "models" / model / f"{model}.kmcspec.toml"
     spec = loader.load(spec_path)
-    assert spec.rate_data.hop_min_final_coordination == 0
+    if model in NICR_FLOORED:
+        assert spec.rate_data.hop_min_final_coordination == 1
+    else:
+        assert spec.rate_data.hop_min_final_coordination == 0
     assert spec.rate_data.temperature_K == 623.0
     diss = spec.dissolution
     assert diss is not None and diss.enabled
@@ -120,7 +134,10 @@ def test_dissolution_law_and_spec_settings(model: str) -> None:
         seen += 1
     assert seen == N_DISSOLUTION
     header = (REPO / "models" / model / "generated" / "proclist.h").read_text()
-    assert "PYLATKMC_HOP_MIN_FINAL_COORDINATION" not in header
+    if model in NICR_FLOORED:
+        assert "#define PYLATKMC_HOP_MIN_FINAL_COORDINATION 1\n" in header
+    else:
+        assert "PYLATKMC_HOP_MIN_FINAL_COORDINATION" not in header
     banner = f"--hop {family}=Ni,{dissolver} --dissolver {dissolver}"
     assert banner in header and banner in text
     assert banner in spec_path.read_text()

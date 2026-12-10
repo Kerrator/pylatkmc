@@ -25,6 +25,12 @@
  * by the Python codegen and this C runtime, so the two cannot drift. */
 #define PYLATKMC_KB_EV_PER_K 8.6173330000e-05
 
+/* Hop landing-site gate. GENERATED because every hop Process in proclist.c
+ * carries it: a hop fires only if its mover keeps >= this many occupied 1NN
+ * at the landing site, excluding its own origin. Absent = ungated model
+ * (atoms can hop to unsupported sites). */
+#define PYLATKMC_HOP_MIN_FINAL_COORDINATION 1
+
 /* Number of Processes in this model. Defined by the generated enum
  * in proclist.c; exposed here as a const for sizeof / loop bounds. */
 extern const int32_t pylatkmc_n_procs;
