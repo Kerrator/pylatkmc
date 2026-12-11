@@ -163,6 +163,18 @@ VARIANTS = {
 }
 
 
+def _mehl001(n: int) -> float:
+    return _hybridhop(n) if n <= 4 else 0.610 + 0.322 * (n - 4)
+
+
+def _slope032(n: int) -> float:
+    return _hybridhop(n) if n <= 4 else 0.53207 + 0.322 * (n - 4)
+
+
+VARIANTS["nicr_sharedhop_cr_mehl001"] = _mehl001
+VARIANTS["nicr_sharedhop_cr_slope032"] = _slope032
+
+
 def _generate_variant(model: str, out: Path) -> None:
     spec = REPO / "models" / model / f"{model}.kmcspec.toml"
     cmd = [sys.executable, str(TOOL), str(spec), "--hop", "hop_cr=Ni,Cr", "--dissolver", "Cr"]
