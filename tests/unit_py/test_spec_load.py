@@ -217,6 +217,8 @@ ALL_SPECS = sorted((REPO_ROOT / "models").glob("*/*.kmcspec.toml"))
 GATED_SPECS = {
     "nicr_sharedhop": 1,
     "nicr_sharedhop_cr": 1,
+    "nicr_sharedhop_cr_ctrlhop": 1,
+    "nicr_sharedhop_cr_hybridhop": 1,
 }
 
 

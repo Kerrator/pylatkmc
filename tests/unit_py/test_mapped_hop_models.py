@@ -141,3 +141,63 @@ def test_dissolution_law_and_spec_settings(model: str) -> None:
     banner = f"--hop {family}=Ni,{dissolver} --dissolver {dissolver}"
     assert banner in header and banner in text
     assert banner in spec_path.read_text()
+
+
+# Diagnostic variants of nicr_sharedhop_cr (parting-limit ratio scan): only the hop table differs.
+CTRL_EB_EV = 0.3115
+
+
+def _ctrlhop(n: int) -> float:
+    return CTRL_EB_EV * n
+
+
+def _hybridhop(n: int) -> float:
+    if n >= 5:
+        return CTRL_EB_EV * n
+    return max(max(0.0, -0.17757 + 0.17741 * n), NICR_HOP_FLOOR_EV if n <= 3 else 0.0)
+
+
+VARIANTS = {
+    "nicr_sharedhop_cr_ctrlhop": _ctrlhop,
+    "nicr_sharedhop_cr_hybridhop": _hybridhop,
+}
+
+
+def _generate_variant(model: str, out: Path) -> None:
+    spec = REPO / "models" / model / f"{model}.kmcspec.toml"
+    cmd = [sys.executable, str(TOOL), str(spec), "--hop", "hop_cr=Ni,Cr", "--dissolver", "Cr"]
+    subprocess.run([*cmd, "--out", str(out)], check=True, capture_output=True, text=True, cwd=REPO)
+
+
+@pytest.mark.parametrize("model", sorted(VARIANTS))
+def test_variant_committed_proclist_matches_generator(model: str, tmp_path: Path) -> None:
+    _generate_variant(model, tmp_path)
+    for name in ("proclist.c", "proclist.h"):
+        committed = (REPO / "models" / model / "generated" / name).read_bytes()
+        assert (tmp_path / name).read_bytes() == committed, f"{model}/{name} is stale"
+
+
+@pytest.mark.parametrize("model", sorted(VARIANTS))
+def test_variant_hops_follow_law_and_dissolution_matches_parent(model: str) -> None:
+    law = VARIANTS[model]
+    text = (REPO / "models" / model / "generated" / "proclist.c").read_text()
+    parent = (REPO / "models" / "nicr_sharedhop_cr" / "generated" / "proclist.c").read_text()
+    hops: dict[str, dict[str, str]] = {"ni": {}, "cr": {}}
+    for name, pref, ea, echem in ENTRY.findall(text):
+        if echem == "1":
+            continue
+        _, bucket, direction, mover = name.split("__")
+        hops[mover][f"{bucket}__{direction}"] = ea
+        assert float(pref) == 1.0e13
+        n = 12 - int(bucket.removeprefix("nv1_"))
+        assert float(ea) == pytest.approx(law(n), abs=6e-6), name
+    assert len(hops["ni"]) == len(hops["cr"]) == 132
+    assert hops["ni"] == hops["cr"]
+    diss = [e for e in ENTRY.findall(text) if e[3] == "1"]
+    assert diss == [e for e in ENTRY.findall(parent) if e[3] == "1"]
+    assert len(diss) == N_DISSOLUTION
+    spec = loader.load(REPO / "models" / model / f"{model}.kmcspec.toml")
+    assert spec.rate_data.hop_min_final_coordination == 1
+    assert spec.dissolution is not None and spec.dissolution.nu_E_Hz == 1.0e4
+    header = (REPO / "models" / model / "generated" / "proclist.h").read_text()
+    assert "#define PYLATKMC_HOP_MIN_FINAL_COORDINATION 1\n" in header
