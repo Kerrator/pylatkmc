@@ -220,6 +220,8 @@ GATED_SPECS = {
     "nicr_sharedhop_cr_ctrlhop": 1,
     "nicr_sharedhop_cr_hybridhop": 1,
     "nicr_sharedhop_cr_mehl001": 1,
+    "nicr_sharedhop_cr_mehl001_m3x120": 1,
+    "nicr_sharedhop_cr_mehl001_m3x141": 1,
     "nicr_sharedhop_cr_slope032": 1,
 }
 

@@ -46,6 +46,7 @@ from pylatkmc.decision_tree import (
     emit_rate_table,
 )
 from pylatkmc.dissolution_rate import DissolutionParams, load_params
+from pylatkmc.exchange import translate_exchange_family
 from pylatkmc.processes import ANCHOR_COORD, OCCUPIED, Process
 from pylatkmc.rate_expression import KB_EV_PER_K
 from pylatkmc.spec import DissolutionSpec, ModelSpec
@@ -592,7 +593,8 @@ def build_processes(
     log: Callable[[str], None] = print,
 ) -> list[Process]:
     """The Processes `generate` emits for `spec`, in emission order: the
-    translated catalogue hops, then the dissolution family if enabled.
+    translated catalogue hops, then the dissolution family if enabled, then
+    the exchange family if enabled.
     `log` receives the progress lines `pylatkmc-gen build` prints."""
     family_csv = _resolve_family_csv(spec, spec_path)
 
@@ -627,6 +629,16 @@ def build_processes(
             )
             log(_ceiling_override_warning(spec.dissolution))
         processes = processes + diss
+
+    # Append the surface place-exchange family (if enabled; opt-in, off by default).
+    if spec.exchange is not None and spec.exchange.enabled:
+        exch = translate_exchange_family(spec.exchange, spec.rate_data.temperature_K)
+        log(
+            f"pylatkmc-gen: + {len(exch)} exchange Processes "
+            f"({'/'.join(spec.exchange.species)}, Ea_eV = {spec.exchange.Ea_eV!r}, "
+            f"prefactor_Hz = {spec.exchange.prefactor_Hz!r})"
+        )
+        processes = processes + exch
 
     return processes
 

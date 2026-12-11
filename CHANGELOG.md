@@ -8,6 +8,14 @@ All notable changes to pylatkmc are documented here, following
 
 ### Added
 
+- **Surface place-exchange family (`[exchange]`, opt-in).** `pylatkmc/exchange.py` emits a
+  2-action species swap between an exposed atom (>= `min_vacant_nn1` Vacant 1NN) and a 1NN atom
+  of the other species of `exchange.species` in the layer below (`NC_NN1_DOWN_*`), both
+  orientations at `prefactor_Hz * exp(-Ea_eV/kT)` (coordination-independent), channels
+  `surface_exchange_<sp>_up`. New diagnostic models `nicr_sharedhop_cr_mehl001_m3x141`
+  (Ea 1.41 eV) and `_m3x120` (1.20 eV). Specs without `[exchange]` generate byte-identical
+  proclists; every existing model is unchanged.
+
 - **Observation hooks (build option, off by default).** `-DPYLATKMC_OBSERVE=ON`
   adds `[observe] event_counts`, `fixed_clock_count` and `fixed_clock_hz` and
   `run.stop_rule = sample_after_max_time`. Per-replica outputs:

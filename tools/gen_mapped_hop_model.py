@@ -11,6 +11,8 @@ here instead, from the same library calls the Pub 3 / Pub 4 drivers
   directions once per listed mover, in the order given. Listing several movers
   under one family gives them the same barrier table (a shared hop rate).
 * dissolution Processes are kept for the ``--dissolver`` species only.
+* an enabled ``[exchange]`` section appends the place-exchange family
+  (``pylatkmc.exchange``) after dissolution; specs without one are unchanged.
 * ``proclist.h`` gets the Process list, so it carries the observation channel
   table and, when the spec gates hops, the landing-site macro.
 * each mover gets exactly one hop family, and every non-Vacant species must get one
@@ -35,6 +37,7 @@ import sys
 from pathlib import Path
 
 from pylatkmc import codegen, loader
+from pylatkmc.exchange import translate_exchange_family
 from pylatkmc.translator import BULK_1NN_DIRS, load_family_rate_table, translate_simple_hop_family
 
 
@@ -97,6 +100,12 @@ def main(argv: list[str] | None = None) -> int:
     diss = [p for p in diss_all if p.actions[0].before == args.dissolver]
     print(f"dissolution[{args.dissolver} only]: {len(diss)} (dropped {len(diss_all) - len(diss)})")
     procs += diss
+
+    # Opt-in [exchange] family (its own Processes and channels, after dissolution).
+    if spec.exchange is not None and spec.exchange.enabled:
+        exch = translate_exchange_family(spec.exchange, spec.rate_data.temperature_K)
+        print(f"exchange[{'/'.join(spec.exchange.species)}]: {len(exch)} Processes")
+        procs += exch
 
     names = [p.name for p in procs]
     if len(names) != len(set(names)):

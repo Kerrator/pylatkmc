@@ -15,7 +15,15 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib  # type: ignore[no-redef]
 
-from pylatkmc.spec import DissolutionSpec, Key, KeyAxis, ModelSpec, RateData, Shell
+from pylatkmc.spec import (
+    DissolutionSpec,
+    ExchangeSpec,
+    Key,
+    KeyAxis,
+    ModelSpec,
+    RateData,
+    Shell,
+)
 
 
 def load(path: str | Path) -> ModelSpec:
@@ -40,6 +48,11 @@ def load(path: str | Path) -> ModelSpec:
             d_raw["epsilon_table"] = (spec_path.parent / d_raw["epsilon_table"]).resolve()
         dissolution = DissolutionSpec(**d_raw)
 
+    # Optional [exchange] block (surface place exchange; no paths to resolve).
+    exchange: ExchangeSpec | None = None
+    if "exchange" in raw and raw["exchange"] is not None:
+        exchange = ExchangeSpec(**raw["exchange"])
+
     spec = ModelSpec(
         name=raw["name"],
         lattice=raw.get("lattice", "fcc"),
@@ -48,5 +61,6 @@ def load(path: str | Path) -> ModelSpec:
         key=Key(axes=[KeyAxis(**a) for a in raw["key"]["axes"]]),
         rate_data=RateData(**rd_raw),
         dissolution=dissolution,
+        exchange=exchange,
     )
     return spec
