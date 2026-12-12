@@ -56,12 +56,21 @@ def _assignment_cost(costs: list[list[int]]) -> int:
 
 
 def exchange_cost(
-    nx: int, ny: int, departures: list[int], arrivals: list[int], losses: list[int]
+    nx: int,
+    ny: int,
+    departures: list[int],
+    arrivals: list[int],
+    losses: list[int],
+    *,
+    unit_cost: bool = False,
 ) -> int:
     """Match departing atoms to arrival sites and dissolved or removed atoms.
 
     With no hops, an exchange changes each doubled FCC(100) horizontal
-    coordinate and the plane by one. For an atom lost in a known plane only
+    coordinate and the plane by one. With unit costs every allowed move
+    has horizontal Manhattan length two and changes z by at most one.
+    The two horizontal distances have equal parity even after wrapping.
+    For an atom lost in a known plane only
     its vertical displacement is observable. Both distances obey the triangle
     bound, so joining paths at unchanged sites cannot increase this minimum.
     """
@@ -86,7 +95,9 @@ def exchange_cost(
         row = []
         for sx, sy, sz in sites:
             dx, dy = abs(x - sx), abs(y - sy)
-            row.append(max(min(dx, 2 * nx - dx), min(dy, 2 * ny - dy), abs(z - sz)))
+            dx, dy = min(dx, 2 * nx - dx), min(dy, 2 * ny - dy)
+            horizontal = (dx + dy) // 2 if unit_cost else max(dx, dy)
+            row.append(max(horizontal, abs(z - sz)))
         costs.append(row)
     for z, count in enumerate(losses):
         if count:
@@ -133,8 +144,17 @@ def check_transport(
     forced = abs(moment - signed_exchange)
     require(forced <= hops, "impossible signed layer transfer")
     budget = exchanges + 2 * hops - forced
-    if vertical + len(arrivals) * max(nx, ny) <= budget:
+    moves = exchanges + hops
+    upper = vertical + len(arrivals) * max(nx, ny)
+    if upper <= moves:
         return
-    minimum = exchange_cost(nx, ny, departures, arrivals, losses)
-    kind = "mixed" if hops else "exchange"
-    require(minimum <= budget, f"impossible {kind} geometry ({minimum} > {budget})")
+    # Unit distance never exceeds weighted distance. A feasible weighted
+    # assignment within the tighter move count certifies both inequalities.
+    if upper > budget:
+        minimum = exchange_cost(nx, ny, departures, arrivals, losses)
+        kind = "mixed" if hops else "exchange"
+        require(minimum <= budget, f"impossible {kind} geometry ({minimum} > {budget})")
+        if minimum <= moves:
+            return
+    minimum = exchange_cost(nx, ny, departures, arrivals, losses, unit_cost=True)
+    require(minimum <= moves, f"impossible species move count ({minimum} > {moves})")

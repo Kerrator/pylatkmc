@@ -1637,7 +1637,7 @@ def test_cleanup_requires_live_anchor() -> None:
 
 
 @pytest.mark.parametrize("species", [CR, NI], ids=["Cr-dissolution", "Ni-cleanup"])
-@pytest.mark.parametrize("case", ["Y09", "Y10", "Z01", "Z16"])
+@pytest.mark.parametrize("case", ["Y09", "Y10", "Z01", "Z16", "N1", "N2"])
 def test_balanced_loss_transfers(case: str, species: int) -> None:
     """Keep the signed moment and occupancy of the audited Cr intervals.
 
@@ -1683,9 +1683,15 @@ def test_balanced_loss_transfers(case: str, species: int) -> None:
         if case == "Z01":
             replacement = [2, 2, 12, 17, 17, 18, 19, 21, 30, 30, 30]
             error = "mixed geometry .*85 > 83"
-        else:
+        elif case == "Z16":
             replacement = [2, 6, 8, 13, 13, 18, 23, 25, 25, 27, 27]
             error = "mixed geometry .*86 > 84"
+        elif case == "N1":
+            replacement = [2, 6, 8, 11, 18, 22, 23, 24, 25, 25, 25]
+            error = "species move count .*85 > 83"
+        else:
+            replacement = [2, 2, 10, 16, 19, 19, 22, 24, 24, 26, 30]
+            error = "species move count .*84 > 83"
         move = list(zip(losses, replacement, strict=True))
 
     def record(step: int) -> Record:
