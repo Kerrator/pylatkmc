@@ -12,8 +12,14 @@ cmake -S . -B "build/$model" -DMODEL="$model" -DCMAKE_BUILD_TYPE=Release \
 cmake --build "build/$model" -j4
 ```
 
-The new keys require **PYLATKMC_OBSERVE=ON**. A build without this option
-warns and ignores them, including the base switch. SHA-256 uses CommonCrypto
+The new keys require **PYLATKMC_OBSERVE=ON**. The unmodified OFF binary
+warns and ignores them, including the base switch. Always use the pilot
+launcher below for accepted runs. For a direct run such as a sparse video,
+use `python tools/parting_run.py BINARY RUN_DIRECTORY` with a fresh directory,
+local `input.ini` and `slab.kmcinit` and the paths shown below. This requires
+an incremental OBSERVE build with a matching binary digest and produces no
+pilot receipt. Both launchers check the INI before starting and fail on
+configuration warnings. SHA-256 uses CommonCrypto
 on macOS and OpenSSL Crypto elsewhere. Use the path of the executable when
 launching. A plain full-rebuild observer build stamps the commit at configure
 time, so configure it again after changing source. The acceptance tool requires
@@ -30,10 +36,20 @@ of the alloy is preserved.
 ```sh
 python tools/build_initial_config.py --nx 24 --ny 24 --nz 28 --n-adatom-layers 3 \
   --n-vacancies 0 --composition Ni35_Cr65 --seed 304 -o raw.kmcinit
-python tools/slab_substrate_patch.py raw.kmcinit slab.kmcinit
+python tools/slab_substrate_patch.py raw.kmcinit slab.kmcinit --cr-pct 65 --record builder.json
 ```
 
-Use a fresh run directory containing only `slab.kmcinit` and `input.ini`.
+The patcher checks the Ni-then-Cr NumPy draw from the nominal percentage,
+seed and shape, including the two planes it will replace. Its version 1
+builder record pins these inputs and both slab digests. The launcher repeats
+the draw and verifies the record. Pair identical records across models and
+base modes. A slab cannot be reused for two compositions of one arm and seed.
+
+Use a fresh pilot directory with only `builder.json`, `slab.kmcinit` and
+`input.ini`. Use case-sensitive section and key names with one `key=value`
+per line. Use unsigned decimal counts and finite decimal or scientific
+notation for real numbers. Either `#` or `;` starts a comment. Unknown or
+duplicate sections and keys, partial numbers and colon assignments fail.
 For example, an analysis-only run uses
 
 ```ini
@@ -65,7 +81,10 @@ targets_s = 0.0005,0.025,0.1,0.5,1,1.5,2
   detached removal also protects the two planes.
 * `run.write_log` and `run.write_xyz` independently default to 1. XYZ controls
   both the native and old fixed-clock XYZ streams. Enable both switches for
-  dual output. Disabling both leaves the summaries and enabled observations.
+  dual output. **Every pilot with XYZ requires sample_every=1** so every
+  target state has a matching frame. Reserve that setting for tiny audits.
+  With XYZ off, sparse native samples are allowed. Disabling both writers
+  leaves the summaries and enabled observations.
 * `observe.parting` defaults to 0. With 1 it enables exact channel counters
   and requires positive `sample_every`. Supply up to 256 strictly increasing
   positive seconds in `observe.targets_s` on one line (default 2). Use the
@@ -82,7 +101,12 @@ targets_s = 0.0005,0.025,0.1,0.5,1,1.5,2
 Each replica gets a fresh directory. The runtime publishes `manifest.json`
 after closing and hashing its outputs. It includes the build, input and slab
 pins, seeds, realized alloy, shape, flags, protocol, file sizes and run status.
-`parting.jsonl` schema 1 holds one record per checkpoint. Steps count accepted
+Schema 2 records removal cadence, configured and effective dissolution
+prefactors in Hz, requested dissolution budget, allocated vacancy capacity
+and stop rule. A zero override uses the generated 10 kHz prefactor in these
+models. Both summaries carry `parting_schema=2`. They print temperature to
+three decimal places. The manifest preserves the full parsed value.
+`parting.jsonl` schema 2 holds one record per checkpoint. Steps count accepted
 events. Sites and planes are zero-based, while XYZ IDs are site plus one.
 `time_s` is the state clock. `target_s` is present for targets and `next_s`
 is the accepted next event time for pre-event records, null at a terminal tie.
@@ -109,8 +133,25 @@ immediately before the event. This measurement never gates the dynamics.
 `bottom_access` means the bath reaches z≤2. `breakup` means more than 10% of
 Ni above the base is detached. Their first observed times are sampled bounds.
 Fast intervening changes may be missed. `hit` and `recross` concern depletion.
-A zero initial Cr count blocks the depth test. The threshold is the ceiling
-of 46% of the alloy planes, each depleted by at least 25% from the top down.
+Both require a paired `before_crossing` with the same process and site,
+even with cleanup enabled. A `cleanup_hit` first crosses during removal.
+A `cleanup_restored` follows a paired ordinary recross undone by removal
+in the same step. Both include per-plane `cleanup_cr` for that pass so the
+pre-cleanup depth can be recovered. A zero initial Cr count blocks the depth
+test. The threshold is the ceiling of 46% of the alloy planes, each depleted by at least 25% from the top down.
+
+## Cost
+
+The observer updates the integer ledger in O(1) per validated site action.
+At a checkpoint, depth and output scale with the number of planes and the
+two connectivity searches take O(sites + edges). Repeated crossings, bottom
+attacks and stride 1 can make these searches frequent. There is no
+unconditional wetness search in the event loop.
+
+Replay order separately scans and sorts the m eligible sites of the selected
+process, costing O(m log m) for the sort. The full rebuild scans the lattice.
+Detached removal floods the solid at its configured cadence. The optional
+oracle performs its own full comparison and stays off for production.
 
 ## Acceptance
 
@@ -135,7 +176,7 @@ and base modes for each composition and slab seed.
   "runs": [{
     "tag": "m0_65_304_frozen", "model": "nicr_sharedhop_cr_mehl001",
     "cr_pct": 65, "base": "frozen", "seed": 304, "base_seed": 2026121201,
-    "slab_sha256": "<digest>", "input_sha256": "<digest>"
+    "builder_sha256": "<digest>", "slab_sha256": "<digest>", "input_sha256": "<digest>"
   }]
 }
 ```
@@ -152,8 +193,13 @@ run directory. A retry needs a fresh directory. The second command rechecks
 every receipt, pin, row, clock, layer balance and requested output before
 printing run results and group summaries. Keep the build directory available.
 The validator checks every native XYZ frame with a separately constructed FCC
-graph. For small audit runs choose stride 1 to also check per-event chemistry.
-There are no escape or return processes in these builds. Both counts are zero.
+graph. It replays each generated event at its recorded site, applies cleanup
+when due, and compares all site species. This includes the Cr-to-vacancy
+change at the paired bottom attack. With XYZ off it checks connectivity
+bounds and layer traffic against cumulative hops and swaps. These bounds
+cannot independently recover the exact graph. Escape, return and Fe channels
+are absent. Their counts must be zero. Replica, log, channel counters and
+singleton aggregate must agree, including scheduled cleanup.
 
 At 2 s read bottom-plane loss, the first wet attached attack, global dissolved
 Cr divided by initial Cr, the legacy native-sample verdict, and retained

@@ -3,23 +3,48 @@
 from __future__ import annotations
 
 import argparse
-import configparser
 import csv
-import hashlib
 import itertools
 import json
 import math
 import re
-import subprocess
-import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import strict_parting as strict
-    from .slab_substrate_patch import CR, NI, Slab, require
+    from .parting_protocol import (
+        Ini,
+        Record,
+        check_summary,
+        count,
+        decode,
+        matches,
+        number,
+        parse_ini,
+        read,
+        real,
+        sha,
+        uint,
+    )
+    from .parting_run import launch, observer_build
+    from .slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 else:
     import strict_parting as strict
-    from slab_substrate_patch import CR, NI, Slab, require
+    from parting_protocol import (
+        check_summary,
+        count,
+        decode,
+        matches,
+        number,
+        parse_ini,
+        read,
+        real,
+        sha,
+        uint,
+    )
+    from parting_run import launch, observer_build
+    from slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = {
@@ -40,6 +65,8 @@ KINDS = {
     "native",
     "target",
     "hit",
+    "cleanup_hit",
+    "cleanup_restored",
     "recross",
     "before_crossing",
     "before_bottom",
@@ -48,42 +75,9 @@ KINDS = {
 }
 
 
-def sha(path):
-    h = hashlib.sha256()
-    with path.open("rb") as fp:
-        for data in iter(lambda: fp.read(1 << 20), b""):
-            h.update(data)
-    return h.hexdigest()
-
-
-def unique(pairs):
-    result = {}
-    for key, value in pairs:
-        require(key not in result, f"duplicate key {key}")
-        result[key] = value
-    return result
-
-
-def decode(text):
-    result = json.loads(text, object_pairs_hook=unique)
-    json.dumps(result, allow_nan=False)
-    return result
-
-
-def read(path):
-    require(path.is_file() and not path.is_symlink(), f"missing or linked file {path}")
-    return decode(path.read_text())
-
-
-def number(value):
-    return type(value) in (int, float) and math.isfinite(value) and value >= 0
-
-
-def count(value):
-    return type(value) is int and value >= 0
-
-
-def balance(initial, remaining, dissolved, removed, escaped, returned):
+def balance(
+    initial: int, remaining: int, dissolved: int, removed: int, escaped: int, returned: int
+) -> None:
     require(
         all(map(count, (initial, remaining, dissolved, removed, escaped, returned))),
         "invalid ledger",
@@ -91,7 +85,7 @@ def balance(initial, remaining, dissolved, removed, escaped, returned):
     require(initial + returned == remaining + dissolved + removed + escaped, "species imbalance")
 
 
-def plan_runs(plan):
+def plan_runs(plan: Record) -> dict[str, Record]:
     """Require the declared Cartesian product, including completely absent groups."""
     require(re.fullmatch("[a-f0-9]{40}", plan["commit"]), "need a clean commit pin")
     axes = [plan[k] for k in ("models", "cr_pct", "bases", "seeds")]
@@ -114,7 +108,9 @@ def plan_runs(plan):
         "invalid targets",
     )
     expected = set(itertools.product(*axes))
-    runs, pairs = {}, {}
+    runs: dict[str, Record] = {}
+    pairs: dict[tuple[int, int], tuple[str, str, int]] = {}
+    physical: set[tuple[str, str, int, str]] = set()
     for r in plan["runs"]:
         key = (r["model"], r["cr_pct"], r["base"], r["seed"])
         tag = r["tag"]
@@ -127,14 +123,17 @@ def plan_runs(plan):
             count(r["base_seed"]) and count(r["seed"]) and count(r["cr_pct"]),
             "bad seed/composition",
         )
-        pair = (r["slab_sha256"], r["base_seed"])
+        identity = r["model"], r["base"], r["seed"], r["slab_sha256"]
+        require(identity not in physical, "identical slab across composition groups")
+        physical.add(identity)
+        pair = (r["slab_sha256"], r["builder_sha256"], r["base_seed"])
         require(pairs.setdefault((r["cr_pct"], r["seed"]), pair) == pair, "unmatched slab/kinetics")
         runs[tag] = r
     require(not expected, f"missing declared runs {expected}")
     return runs
 
 
-def preflight(root, plan, r):
+def preflight(root: Path, plan: Record, r: Record) -> tuple[Path, Slab, Ini]:
     run = root / r["tag"]
     require(run.is_dir() and not run.is_symlink(), "bad run directory")
     model = r["model"]
@@ -143,6 +142,7 @@ def preflight(root, plan, r):
     inputs = {
         "binary_sha256": binary,
         "slab_sha256": run / "slab.kmcinit",
+        "builder_sha256": run / "builder.json",
         "input_sha256": run / "input.ini",
     }
     for k, path in inputs.items():
@@ -150,11 +150,7 @@ def preflight(root, plan, r):
             not path.is_symlink() and sha(path) == (build if k == "binary_sha256" else r)[k],
             f"wrong {k} pin",
         )
-    bm = unique(
-        line.split(": ", 1)
-        for line in (binary.parent / "BUILD-MANIFEST.txt").read_text().splitlines()
-        if ": " in line
-    )
+    bm = observer_build(binary)
     pins = {
         "commit": plan["commit"],
         "model": model,
@@ -172,41 +168,45 @@ def preflight(root, plan, r):
     pins["reach_template_sha256"] = sha(binary.parent / "incremental/pt_reach_template.h")
     require(pins.items() <= bm.items(), "wrong build, model, flags or generated inputs")
     slab = Slab.read(run / "slab.kmcinit")
-    ini = configparser.ConfigParser(inline_comment_prefixes=("#", ";"), interpolation=None)
-    ini.optionxform = str
-    with (run / "input.ini").open() as fp:
-        ini.read_file(fp)
+    record = read(run / "builder.json")
+    require(matches(record, builder_record(slab, r["cr_pct"])), "wrong builder record")
+    ini = parse_ini(run / "input.ini")
+    settings, physics, obs = ini["run"], ini["physics"], ini["observe"]
     require(
         ini["paths"]["output_root"] == "." and ini["paths"]["initconfig_path"] == "slab.kmcinit",
         "wrong paths",
     )
     require(
-        ini["observe"]["parting"] == "1"
+        obs["parting"] == 1
+        and not obs.get("fixed_clock_hz")
         and slab.header["seed"] == r["seed"]
-        and ini.getint("run", "base_seed") == r["base_seed"],
+        and settings["base_seed"] == r["base_seed"],
         "wrong observer/seeds",
     )
-    targets = [float(t) for t in ini.get("observe", "targets_s", fallback="2").split(",")]
     require(
-        targets == plan["targets_s"] and ini.getint("run", "sample_every") > 0,
+        obs.get("targets_s", [2]) == plan["targets_s"] and settings["sample_every"] > 0,
         "wrong targets/stride",
     )
     require(
-        ini.getint("physics", "frozen_base", fallback=0) == int(r["base"] == "frozen"), "wrong base"
+        not settings.get("write_xyz", 1) or settings["sample_every"] == 1,
+        "XYZ pilot requires stride 1",
+    )
+    require(physics.get("frozen_base", 0) == int(r["base"] == "frozen"), "wrong base")
+    require(
+        physics["max_dissolution_events"] > slab.composition()["Cr"] > 0,
+        "insufficient dissolution budget or missing Cr",
     )
     require(
-        ini.getint("physics", "max_dissolution_events") > slab.composition()["Cr"],
-        "insufficient dissolution budget",
-    )
-    require(slab.composition()["Cr"] > 0, "undefined chemical loss")
-    require(
-        ini.getint("run", "max_steps") > 0 and ini.getfloat("run", "max_time_s") >= 0,
-        "bad stopping limits",
+        settings["max_steps"] > 0
+        and settings["max_time_s"] >= plan["targets_s"][-1]
+        and physics["temperature_K"] > 0
+        and math.isfinite(physics["overpotential_phi_eV"]),
+        "bad stopping limits or physics",
     )
     return binary, slab, ini
 
 
-def check_layers(row, slab, initial, frozen):
+def check_layers(row: Record, slab: Slab, initial: list[list[int]], frozen: bool) -> None:
     layers = row["layers"]
     require(len(layers) == slab.layers, "missing layers")
     for z, (layer, orig) in enumerate(zip(layers, initial, strict=True)):
@@ -231,6 +231,20 @@ def check_layers(row, slab, initial, frozen):
             )
         if frozen and z < 2:
             require(layer == orig, "frozen base changed")
+    # Every path must cross the intervening planes. A completely
+    # connected plane supports every matching site in the adjacent plane.
+    solid = wet = slab.area
+    for lower, upper in zip(layers, reversed(layers), strict=True):
+        attached = lower[4] + lower[5]
+        require(
+            (solid or not attached) and (solid != slab.area or attached == sum(lower[:2])),
+            "impossible solid connectivity",
+        )
+        require(
+            (wet or not upper[3]) and (wet != slab.area or upper[3] == upper[2]),
+            "impossible wet connectivity",
+        )
+        solid, wet = attached, upper[3]
     for s in (0, 1):
         # The four supported binaries have neither a return nor an escape family.
         balance(
@@ -261,10 +275,44 @@ def check_layers(row, slab, initial, frozen):
     )
 
 
-def observations(rep, slab, manifest, summary):
+def check_interval(prev: Record, row: Record, cadence: int) -> None:
+    delta = {k: v - prev["channels"][k] for k, v in row["channels"].items()}
+    swaps = sum(delta.get(name, 0) for name in SWAPS)
+    due = cadence and row["step"] // cadence > prev["step"] // cadence
+    pairs = list(zip(prev["layers"], row["layers"], strict=True))
+    if not due:
+        require(all(a[8:10] == b[8:10] for a, b in pairs), "unscheduled cleanup")
+    # Net traffic across each horizontal cut is a lower bound on the
+    # number of adjacent-plane moves. A swap moves one atom of each species.
+    for idx, hop in ((10, "hop_cr_ni"), (11, "hop_cr_cr")):
+        flux = moves = 0
+        for a, b in pairs:
+            flux += b[idx] - a[idx]
+            moves += abs(flux)
+        require(flux == 0 and moves <= delta[hop] + swaps, "impossible layer transfer")
+    if row["kind"] in ("cleanup_hit", "cleanup_restored"):
+        removed = row["cleanup_cr"]
+        require(
+            due and len(removed) == len(pairs) and all(map(count, removed)) and sum(removed) > 0,
+            "bad cleanup transition",
+        )
+        require(
+            all(
+                n <= b[9] - a[9] and (prev["step"] + 1 != row["step"] or n == b[9] - a[9])
+                for n, (a, b) in zip(removed, pairs, strict=True)
+            ),
+            "bad cleanup deltas",
+        )
+
+
+def observations(
+    rep: Path, slab: Slab, manifest: Record, summary: Record
+) -> tuple[list[Record], list[Record]]:
     names = CHANNELS + (SWAPS if summary["n_procs"] == 326 else [])
+    processes = process_channels(manifest["model"], names)
+    events: dict[int, tuple[int, int]] = {}
     initial = [layer + [0] * 6 for layer in strict.topology(slab, slab.species)]
-    rows = []
+    rows: list[Record] = []
     seen = set()
     targets = []
     threshold = (46 * slab.alloy + 99) // 100
@@ -281,6 +329,32 @@ def observations(rep, slab, manifest, summary):
             and row["rejects"] == 0,
             "invalid kind, clock or rejected draw",
         )
+        fields = {
+            "schema",
+            "kind",
+            "step",
+            "time_s",
+            "target_s",
+            "next_s",
+            "rejects",
+            "depth",
+            "channels",
+            "layers",
+            "dissolved_cr",
+            "bottom_access",
+            "breakup",
+        }
+        if kind in ("bottom", "before_bottom"):
+            fields.update(("attached_before", "wet_before"))
+            require(
+                all(count(row[k]) and row[k] <= 1 for k in ("attached_before", "wet_before")),
+                "bad bottom flags",
+            )
+        if kind.startswith("cleanup_"):
+            fields.add("cleanup_cr")
+        if kind not in ("zero", "target", "stop"):
+            fields.update(("site", "proc"))
+        require(set(row) == fields and matches(row["schema"], 2), "bad checkpoint schema")
         key = (kind, step, target)
         require(
             key not in seen
@@ -321,6 +395,9 @@ def observations(rep, slab, manifest, summary):
                 and row["proc"] < summary["n_procs"],
                 "bad event identity",
             )
+            event_step = step + int(kind.startswith("before_"))
+            event = row["proc"], row["site"]
+            require(events.setdefault(event_step, event) == event, "mismatched event identity")
         check_layers(row, slab, initial, manifest["base"] == "frozen")
         if not rows:
             require(kind == "zero" and t == step == 0 and row["layers"] == initial, "bad zero")
@@ -342,6 +419,14 @@ def observations(rep, slab, manifest, summary):
                 ),
                 "decreasing counter",
             )
+            check_interval(prev, row, manifest["detached_removal_every"])
+            if step in events and step > prev["step"]:
+                proc, site = events[step]
+                channel = processes[proc]
+                require(channels[channel] > prev["channels"][channel], "event channel mismatch")
+                if channel == "dissolution_cr":
+                    z = site // slab.area
+                    require(row["layers"][z][7] > prev["layers"][z][7], "wrong dissolution plane")
             if step == prev["step"]:
                 require(
                     t == prev["time_s"] and row["layers"] == prev["layers"],
@@ -375,7 +460,8 @@ def observations(rep, slab, manifest, summary):
     native = [row for row in rows if row["kind"] == "native"]
     stride = manifest["sample_every"]
     require(
-        [row["step"] for row in native] == list(range(stride, stop["step"] + 1, stride)),
+        len(native) == stop["step"] // stride
+        and all(row["step"] == i * stride for i, row in enumerate(native, 1)),
         "incomplete native schedule",
     )
     bottom = [r for r in rows if r["kind"] == "bottom"]
@@ -389,6 +475,8 @@ def observations(rep, slab, manifest, summary):
         require(
             a["step"] + 1 == b["step"]
             and a["next_s"] == b["time_s"]
+            and (a["proc"], a["site"]) == (b["proc"], b["site"])
+            and processes[a["proc"]] == "dissolution_cr"
             and a["site"] // slab.area == 2
             and not qualified
             and a["layers"][2][7] == i
@@ -398,26 +486,42 @@ def observations(rep, slab, manifest, summary):
         )
         qualified = bool(b["attached_before"] and b["wet_before"])
     require(qualified or len(bottom) == stop["layers"][2][7], "missing unqualified attack")
-    if "n_detached_removed" not in summary:
-        pre = [r for r in rows if r["kind"] == "before_crossing"]
-        post = [r for r in rows if r["kind"] in ("hit", "recross")]
-        for a, b in zip(pre, post, strict=True):
-            require(
-                a["step"] + 1 == b["step"]
-                and a["next_s"] == b["time_s"]
-                and (a["proc"], a["site"]) == (b["proc"], b["site"]),
-                "bad crossing pair",
-            )
+    pre = [r for r in rows if r["kind"] == "before_crossing"]
+    post = [r for r in rows if r["kind"] in ("hit", "recross", "cleanup_restored")]
+    require(len(pre) == len(post), "missing crossing pair")
+    for a, b in zip(pre, post, strict=True):
+        # Reconstruct the state immediately after the ordinary event and
+        # before any cleanup from the per-plane removal deltas.
+        event_cr = [y[1] + y[9] - x[9] for x, y in zip(a["layers"], b["layers"], strict=True)]
+        require(
+            (strict.depth(slab, [layer[1] for layer in initial], event_cr) >= threshold)
+            == (b["kind"] == "hit"),
+            "wrong ordinary crossing cause",
+        )
+        require(
+            a["step"] + 1 == b["step"]
+            and a["next_s"] == b["time_s"]
+            and (a["proc"], a["site"]) == (b["proc"], b["site"]),
+            "bad crossing pair",
+        )
     above = False
     for row in rows:
-        if row["kind"] in ("hit", "recross"):
+        if row["kind"].startswith("cleanup_"):
+            cr = [layer[1] + n for layer, n in zip(row["layers"], row["cleanup_cr"], strict=True)]
+            require(
+                strict.depth(slab, [layer[1] for layer in initial], cr) < threshold
+                and above == (row["kind"] == "cleanup_restored"),
+                "false cleanup crossing",
+            )
+            above = True
+        elif row["kind"] in ("hit", "recross"):
             require(above != (row["kind"] == "hit"), "duplicate threshold transition")
             above = not above
         require(above == (row["depth"] >= threshold), "missing threshold transition")
     return rows, native
 
 
-def process_channels(model, names):
+def process_channels(model: str, names: list[str]) -> list[str]:
     """Map process IDs with the pinned channel dictionary emitted beside the rates."""
     header = (ROOT / "models" / model / "generated/proclist.h").read_text()
     labels = header.split("pylatkmc_channel_names[", 1)[1].split("};", 1)[0]
@@ -431,7 +535,101 @@ def process_channels(model, names):
     return [names[i] for i in indices]
 
 
-def check_streams(rep, slab, manifest, summary, rows, native):
+def process_directions(model: str) -> list[str | None]:
+    """Read the direction of each two-site action in generated enum order."""
+    source = (ROOT / "models" / model / "generated/proclist.c").read_text()
+    labels = re.findall(r"^    P_(\w+),$", source, re.MULTILINE)
+    require(len(labels) == MODELS[model], "bad generated process enum")
+    return [
+        next((field[4:] for field in label.split("__") if field.startswith("nn1_")), None)
+        for label in labels
+    ]
+
+
+def partner(slab: Slab, site: int, direction: str) -> int:
+    ny = int(slab.header["ny"])
+    z, xy = divmod(site, slab.area)
+    x, y = divmod(xy, ny)
+    if "_" in direction:
+        vertical, signs = direction.split("_")
+        dx, dy = (z % 2 - (sign == "m") for sign in signs)
+        z += {"up": 1, "down": -1}[vertical]
+    else:
+        dx, dy = {"px": (1, 0), "mx": (-1, 0), "py": (0, 1), "my": (0, -1)}[direction]
+    require(0 <= z < slab.layers, "event across a free surface")
+    return z * slab.area + (x + dx) % int(slab.header["nx"]) * ny + (y + dy) % ny
+
+
+def check_action(
+    slab: Slab,
+    previous: bytearray,
+    state: bytearray,
+    prior: Record,
+    row: Record,
+    channel: str,
+    direction: str | None,
+    manifest: Record,
+) -> None:
+    """Independently apply the generated event, then any scheduled cleanup."""
+    site = row["site"]
+    expected = bytearray(previous)
+    dissolved = [layer[7] for layer in prior["layers"]]
+    removed = [layer[8:10] for layer in prior["layers"]]
+    if channel == "dissolution_cr":
+        require(previous[site] == CR and state[site] == VAC, "wrong Cr dissolution site")
+        expected[site] = VAC
+        dissolved[site // slab.area] += 1
+    else:
+        if direction is None:
+            raise ValueError("missing generated direction")
+        other = partner(slab, site, direction)
+        pair = {
+            "hop_cr_cr": (VAC, CR),
+            "hop_cr_ni": (VAC, NI),
+            "surface_exchange_cr_up": (NI, CR),
+            "surface_exchange_ni_up": (CR, NI),
+        }[channel]
+        require((previous[site], previous[other]) == pair, "wrong event endpoints")
+        expected[site], expected[other] = pair[::-1]
+    if manifest["base"] == "frozen":
+        require(expected[: 2 * slab.area] == slab.species[: 2 * slab.area], "write to frozen site")
+    cadence = manifest["detached_removal_every"]
+    if cadence and row["step"] % cadence == 0:
+        solid = strict.connected(slab, expected, 0, False)
+        if solid:
+            for i, sp in enumerate(expected):
+                if sp and i not in solid:
+                    removed[i // slab.area][int(sp == CR)] += 1
+                    expected[i] = VAC
+    require(state == expected, "wrong XYZ event or cleanup")
+    require(
+        dissolved == [layer[7] for layer in row["layers"]]
+        and removed == [layer[8:10] for layer in row["layers"]],
+        "wrong per-layer loss",
+    )
+
+
+def check_elapsed(dt: float, prior: Record, row: Record) -> None:
+    elapsed = row["time_s"] - prior["time_s"]
+    # The log prints dt with %.6e. A subtraction of successive full
+    # precision state clocks can also lose up to one ulp of the later clock.
+    half_unit = 0.5 * 10 ** (int(f"{dt:.6e}".split("e")[1]) - 6) if dt else 0
+    tolerance = half_unit + math.ulp(row["time_s"])
+    require(
+        0 <= dt <= elapsed + tolerance
+        and (row["step"] != prior["step"] + 1 or abs(dt - elapsed) <= tolerance),
+        "impossible log dt",
+    )
+
+
+def check_streams(
+    rep: Path,
+    slab: Slab,
+    manifest: Record,
+    summary: Record,
+    rows: list[Record],
+    native: list[Record],
+) -> None:
     names = list(rows[0]["channels"])
     with (rep / "event_counts.csv").open() as fp:
         reader = csv.reader(fp, strict=True)
@@ -443,42 +641,44 @@ def check_streams(rep, slab, manifest, summary, rows, native):
             require(
                 line[:1] == [row["kind"]]
                 and len(line) == len(names) + 4
-                and float(line[1]) == row["time_s"] == float(line[3])
-                and int(line[2]) == row["step"]
-                and list(map(int, line[4:])) == list(row["channels"].values()),
+                and real(line[1]) == row["time_s"] == real(line[3])
+                and uint(line[2]) == row["step"]
+                and list(map(uint, line[4:])) == list(row["channels"].values()),
                 "wrong counter row",
             )
+    channels = process_channels(manifest["model"], names)
     if manifest["write_log"]:
-        channels = process_channels(manifest["model"], names)
         prior = rows[0]
         with (rep / "pykmc.out").open() as fp:
             det = DET if "n_detached_removed" in summary else []
             require(fp.readline().split() == ["#", *LOG, *det], "bad log header")
-            for line, row in zip(fp, native, strict=True):
-                fields = line.split()
+            for log_line, row in zip(fp, native, strict=True):
+                fields = log_line.split()
+                require(log_line.endswith("\n"), "truncated log")
                 require(
                     len(fields) == len(LOG) + len(det)
-                    and int(fields[0]) == row["step"]
-                    and float(fields[1]) == float(f"{row['time_s']:.9e}")
-                    and int(fields[3]) == sum(layer[2] for layer in row["layers"])
-                    and all(math.isfinite(float(v)) for v in fields)
-                    and float(fields[2]) >= 0
-                    and 0 < float(fields[5]) <= float(fields[4])
-                    and 0 <= int(fields[7]) < summary["n_procs"]
-                    and 0 <= int(fields[8]) < summary["n_sites"],
+                    and uint(fields[0]) == row["step"]
+                    and real(fields[1]) == float(f"{row['time_s']:.9e}")
+                    and uint(fields[3]) == sum(layer[2] for layer in row["layers"])
+                    and all(math.isfinite(real(v)) for v in fields)
+                    and real(fields[2]) >= 0
+                    and 0 < real(fields[5]) <= real(fields[4])
+                    and 0 <= uint(fields[7]) < summary["n_procs"]
+                    and 0 <= uint(fields[8]) < summary["n_sites"],
                     "bad log row",
                 )
-                channel = channels[int(fields[7])]
+                check_elapsed(real(fields[2]), prior, row)
+                channel = channels[uint(fields[7])]
                 require(
-                    int(fields[7]) == row["proc"]
-                    and int(fields[8]) == row["site"]
+                    uint(fields[7]) == row["proc"]
+                    and uint(fields[8]) == row["site"]
                     and row["channels"][channel] > prior["channels"][channel],
                     "process/channel mismatch",
                 )
                 prior = row
                 if det:
                     require(
-                        list(map(int, fields[9:]))
+                        list(map(uint, fields[9:]))
                         == [
                             sum(layer[8] for layer in row["layers"]),
                             0,
@@ -487,13 +687,20 @@ def check_streams(rep, slab, manifest, summary, rows, native):
                         "bad cleanup log",
                     )
     if manifest["write_xyz"]:
+        require(manifest["sample_every"] == 1, "XYZ pilot requires stride 1")
+        directions = process_directions(manifest["model"])
         samples = [rows[0], *native]
         offline = strict.frames(
-            rep / "trajkmc.xyz", slab, [r["step"] for r in samples], manifest["temperature_K"]
+            rep / "trajkmc.xyz",
+            slab,
+            [r["step"] for r in samples],
+            manifest["temperature_K"],
+            cleanup=manifest["detached_removal_every"],
+            summary=summary,
         )
         attacks = {r["step"]: r for r in rows if r["kind"] == "before_bottom"}
         previous = None
-        dissolved = [0] * slab.layers
+        prior = rows[0]
         for (_, t, state), row in zip(offline, samples, strict=True):
             require(
                 t == float(f"{row['time_s']:.9e}")
@@ -512,26 +719,15 @@ def check_streams(rep, slab, manifest, summary, rows, native):
                     == any(j in bath for j in strict.neighbors(slab, site)),
                     "bad pre-dissolution connectivity",
                 )
-            if (
-                previous is not None
-                and manifest["sample_every"] == 1
-                and "n_detached_removed" not in summary
-            ):
-                change = previous.count(CR) - state.count(CR)
-                require(
-                    change in (0, 1) and previous.count(NI) == state.count(NI),
-                    "bad XYZ mass change",
+            if previous is not None:
+                proc = row["proc"]
+                check_action(
+                    slab, previous, state, prior, row, channels[proc], directions[proc], manifest
                 )
-                if change:
-                    site = next(
-                        i for i, (a, b) in enumerate(zip(previous, state, strict=True)) if a != b
-                    )
-                    dissolved[site // slab.area] += 1
-                require(dissolved == [layer[7] for layer in row["layers"]], "bad dissolution layer")
-            previous = state
+            prior, previous = row, state
 
 
-def outcome(rows, slab):
+def outcome(rows: list[Record], slab: Slab) -> Record:
     target = next(r for r in rows if r["target_s"] == 2)
     through = [r for r in rows if r["time_s"] <= 2 and (r["target_s"] or 0) <= 2]
     native = [r for r in through if r["kind"] in ("zero", "native")]
@@ -552,7 +748,7 @@ def outcome(rows, slab):
     if len(native) == 1:
         legacy["strict"] = None
 
-    def first(key):
+    def first(key: str) -> Record | None:
         return next(
             (
                 {"step": r["step"], "time_s": r["time_s"], "kind": r["kind"]}
@@ -577,7 +773,7 @@ def outcome(rows, slab):
         ),
         None,
     )
-    first_hit = next((r for r in through if r["kind"] == "hit"), None)
+    first_hit = next((r for r in through if r["kind"] in ("hit", "cleanup_hit")), None)
     qualified = next(
         (
             r
@@ -613,7 +809,77 @@ def outcome(rows, slab):
     )
 
 
-def validate(root, plan, r, slab, ini):
+def check_summaries(s: Record, a: Record, m: Record, slab: Slab, ini: Ini) -> None:
+    """Schema 2 is a singleton replica, so means and nested totals are exact."""
+    check_summary(s, slab, ini)
+    model = m["model"]
+    names = CHANNELS + (SWAPS if MODELS[model] == 326 else [])
+    channels = s["observe"]["channel_counts"]
+    require(
+        list(channels) == names
+        and all(map(count, channels.values()))
+        and sum(channels.values()) == s["n_steps"]
+        and channels["dissolution_cr"] == s["n_dissolution"],
+        "wrong summary channels",
+    )
+    require(number(s["mean_msd_A2"]), "bad MSD")
+    shared = dict(
+        parting_schema=2,
+        base_seed=m["base_seed"],
+        n_procs=MODELS[model],
+        build_hash=m["commit"],
+        rebuild_mode="incremental_replay_order",
+        temperature_K=float(f"{m['temperature_K']:.3f}"),
+    )
+    replica = dict(
+        rank=0,
+        run_rc=0,
+        n_steps=s["n_steps"],
+        total_time_s=float(s["total_time_s"]),
+        mean_msd_A2=float(s["mean_msd_A2"]),
+        n_dissolution=s["n_dissolution"],
+    )
+    expected = dict(
+        **shared,
+        **replica,
+        n_sites=len(slab.positions),
+        n_vac=s["n_vac"],
+        observe=dict(
+            event_counts=1,
+            fixed_clock_count=0,
+            fixed_clock_hz=0.0,
+            fixed_clock_written=0,
+            n_channels=len(names),
+            channel_counts=channels,
+            total_events=s["n_steps"],
+        ),
+    )
+    aggregate = dict(
+        **shared,
+        n_replicas=1,
+        n_success=1,
+        n_failed=0,
+        total_dissolution=s["n_dissolution"],
+        replicas=[replica],
+    )
+    for k in ("n_steps", "total_time_s", "mean_msd_A2"):
+        aggregate[k + "_mean"] = float(s[k])
+        aggregate[k + "_std"] = 0.0
+    if m["stop_rule"] != "max_time":
+        expected["stop_rule"] = m["stop_rule"]
+    if m["detached_removal_every"]:
+        replica["n_detached_removed"] = aggregate["total_detached_removed"] = s[
+            "n_detached_removed"
+        ]
+        expected["n_detached_removed"] = s["n_detached_removed"]
+        for name in ("Ni", "Cr", "Fe"):
+            key = "n_detached_removed_" + name
+            expected[key] = s[key]
+    require(matches(s, expected), "wrong replica summary schema or values")
+    require(matches(a, aggregate), "wrong aggregate summary schema or values")
+
+
+def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Record:
     run = root / r["tag"]
     rep = run / "replica_0000"
     require(
@@ -622,8 +888,15 @@ def validate(root, plan, r, slab, ini):
     )
     m = read(rep / "manifest.json")
     model = r["model"]
+    settings, phys = ini["run"], ini["physics"]
+    cleanup = phys.get("detached_removal_every", 0)
+    budget = phys["max_dissolution_events"]
+    capacity = len(slab.positions)
+    if not cleanup:
+        capacity = min(capacity, slab.species.count(VAC) + max(4, budget))
+    prefactor = phys.get("dissolution_prefactor_Hz", 0.0)
     expected = dict(
-        schema=1,
+        schema=2,
         model=model,
         commit=plan["commit"],
         rank=0,
@@ -636,26 +909,31 @@ def validate(root, plan, r, slab, ini):
         rng="xoshiro256++",
         base_seed=r["base_seed"],
         slab_seed=r["seed"],
-        targets_s=plan["targets_s"],
+        targets_s=list(map(float, plan["targets_s"])),
         alloy=slab.composition(),
         shape=[slab.header["nx"], slab.header["ny"], slab.layers],
         n_alloy=slab.alloy,
         binary_sha256=plan["builds"][model]["binary_sha256"],
         input_sha256=r["input_sha256"],
         slab_sha256=r["slab_sha256"],
-        write_log=ini.getint("run", "write_log", fallback=1),
-        write_xyz=ini.getint("run", "write_xyz", fallback=1),
-        sample_every=ini.getint("run", "sample_every"),
-        max_steps=ini.getint("run", "max_steps"),
-        max_time_s=ini.getfloat("run", "max_time_s"),
-        temperature_K=ini.getfloat("physics", "temperature_K"),
-        phi_eV=ini.getfloat("physics", "overpotential_phi_eV"),
+        write_log=settings.get("write_log", 1),
+        write_xyz=settings.get("write_xyz", 1),
+        sample_every=settings["sample_every"],
+        max_steps=settings["max_steps"],
+        max_time_s=settings["max_time_s"],
+        temperature_K=phys["temperature_K"],
+        phi_eV=phys["overpotential_phi_eV"],
+        detached_removal_every=cleanup,
+        max_dissolution_events=budget,
+        vacancy_capacity=capacity,
+        dissolution_prefactor_Hz=prefactor,
+        # All four pinned generated tables use 10 kHz for every Cr loss.
+        effective_prefactor_Hz=prefactor or 1.0e4,
+        stop_rule=settings.get("stop_rule", "max_time"),
     )
+    require(set(m) == set(expected) | {"files"}, "wrong manifest schema")
     for key, v in expected.items():
-        require(
-            m[key] == v and (type(v) is not int or type(m[key]) is int),
-            f"wrong {key}",
-        )
+        require(matches(m[key], v), f"wrong {key}")
     files = {"parting.jsonl", "event_counts.csv", "summary.json"}
     if m["write_log"]:
         files.add("pykmc.out")
@@ -671,44 +949,29 @@ def validate(root, plan, r, slab, ini):
             f.is_file()
             and not f.is_symlink()
             and f.stat().st_nlink == 1
-            and m["files"][name] == dict(bytes=f.stat().st_size, sha256=sha(f)),
+            and matches(m["files"][name], dict(bytes=f.stat().st_size, sha256=sha(f))),
             f"stale or linked {name}",
         )
     s = read(rep / "summary.json")
     a = read(run / "aggregate_summary.json")
-    for obj in (s, a):
-        require(
-            obj["base_seed"] == m["base_seed"]
-            and obj["n_procs"] == MODELS[model]
-            and obj["build_hash"] == plan["commit"]
-            and obj["rebuild_mode"] == "incremental_replay_order"
-            and obj["temperature_K"] == m["temperature_K"],
-            "bad summary pin",
-        )
-    require(
-        s["rank"] == s["run_rc"] == a["n_failed"] == 0
-        and a["n_replicas"] == a["n_success"] == len(a["replicas"]) == 1
-        and s["n_sites"] == len(slab.positions)
-        and s["n_dissolution"] == a["total_dissolution"]
-        and all(
-            s[k] == a["replicas"][0][k]
-            for k in ("rank", "run_rc", "n_steps", "total_time_s", "n_dissolution")
-        ),
-        "inconsistent summary",
-    )
+    check_summaries(s, a, m, slab, ini)
     rows, native = observations(rep, slab, m, s)
     stop = rows[-1]
     require(
-        0 < s["n_steps"] <= m["max_steps"]
-        and (s["n_steps"] == m["max_steps"] or 0 < m["max_time_s"] <= stop["time_s"])
-        and (not m["max_time_s"] or m["max_time_s"] <= stop["time_s"]),
+        m["max_time_s"] <= stop["time_s"]
+        and (m["stop_rule"] == "max_time" or s["n_steps"] % m["sample_every"] == 0),
         "incomplete run",
     )
+    for row in rows:
+        if row["step"] < stop["step"] and (
+            m["stop_rule"] == "max_time" or row["step"] % m["sample_every"] == 0
+        ):
+            require(row["time_s"] < m["max_time_s"], "continued beyond stopping rule")
     check_streams(rep, slab, m, s, rows, native)
     return outcome(rows, slab)
 
 
-def receipt(run, plan_hash):
+def receipt(run: Path, plan_hash: str) -> Record:
     return dict(
         plan_sha256=plan_hash,
         tag=run.name,
@@ -718,7 +981,7 @@ def receipt(run, plan_hash):
     )
 
 
-def execute(plan_path, tag=None):
+def execute(plan_path: Path, tag: str | None = None) -> dict[str, Record]:
     plan = read(plan_path)
     plan_hash = sha(plan_path)
     root = plan_path.resolve().parent
@@ -734,16 +997,17 @@ def execute(plan_path, tag=None):
         done = run / "receipt.json"
         if tag:
             require(
-                {p.name for p in run.iterdir()} == {"input.ini", "slab.kmcinit"},
+                {p.name for p in run.iterdir()} == {"input.ini", "slab.kmcinit", "builder.json"},
                 "run directory is not fresh",
             )
             # Exclusive creation also keeps a failed subprocess from being retried in place.
             with (run / "started.json").open("x") as fp:
                 json.dump(dict(plan_sha256=plan_hash, tag=key), fp)
-            subprocess.run([binary, "input.ini"], cwd=run, check=True, stdout=sys.stderr)
+            launch(binary, run)
         allowed = {
             "input.ini",
             "slab.kmcinit",
+            "builder.json",
             "started.json",
             "replica_0000",
             "aggregate_summary.json",
@@ -761,7 +1025,7 @@ def execute(plan_path, tag=None):
             require(path.stat().st_mtime_ns >= started.stat().st_mtime_ns, "stale output")
         expected = receipt(run, plan_hash)
         if not tag:
-            require(read(done) == expected, "bad receipt")
+            require(matches(read(done), expected), "bad receipt")
         result = validate(root, plan, r, slab, ini)
         if tag:
             tmp = run / "receipt.tmp"
@@ -772,9 +1036,9 @@ def execute(plan_path, tag=None):
     return results
 
 
-def aggregate(results):
+def aggregate(results: dict[str, Record]) -> list[Record]:
     """Keep endpoints separate. A missing native observation has its own denominator."""
-    groups = {}
+    groups: dict[tuple[str, int, str], list[Record]] = {}
     for run in results.values():
         key = run["model"], run["cr_pct"], run["base"]
         groups.setdefault(key, []).append(run)
@@ -806,7 +1070,7 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     accepted = execute(args.plan, args.run)
-    output = {"runs": accepted}
+    output: Record = {"runs": accepted}
     if not args.run:
         output["groups"] = aggregate(accepted)
     print(json.dumps(output, indent=2, allow_nan=False))
