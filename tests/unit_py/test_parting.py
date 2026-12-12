@@ -310,6 +310,20 @@ def test_trapped_pilot_fails_closed(tmp_path: Path, pilot: Path, binary: Path) -
         pa.execute(path)
 
 
+def test_groups_distinguish_equal_volume_slabs(completed: Path) -> None:
+    run = pa.execute(completed / "plan.json")["test"]
+    assert run["shape"] == parting_run.slab_shape(Slab.read(completed / "test/slab.kmcinit"))
+    runs = {
+        str(seed): dict(run, shape=shape, n_sites=math.prod(shape), seed=seed)
+        for seed, shape in enumerate(([5, 6, 9], [6, 5, 9], [5, 6, 9], [5, 6, 10]))
+    }
+    assert [(g["shape"], g["n_sites"], g["seeds"]) for g in pa.aggregate(runs)] == [
+        ([5, 6, 9], 270, [0, 2]),
+        ([5, 6, 10], 300, [3]),
+        ([6, 5, 9], 270, [1]),
+    ]
+
+
 def test_failed_subprocess_leaves_no_receipt(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pilot: Path, binary: Path
 ) -> None:

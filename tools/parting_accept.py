@@ -33,7 +33,7 @@ if TYPE_CHECKING or __package__:
         single,
         uint,
     )
-    from .parting_run import check_identity, launch, observer_build, stage, verify_inputs
+    from .parting_run import check_identity, launch, observer_build, slab_shape, stage, verify_inputs
     from .parting_transport import check_transport
     from .slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 else:
@@ -55,7 +55,7 @@ else:
         single,
         uint,
     )
-    from parting_run import check_identity, launch, observer_build, stage, verify_inputs
+    from parting_run import check_identity, launch, observer_build, slab_shape, stage, verify_inputs
     from parting_transport import check_transport
     from slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 
@@ -1190,7 +1190,7 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
         slab_seed=r["seed"],
         targets_s=list(map(float, plan["targets_s"])),
         alloy=slab.composition(),
-        shape=[slab.header["nx"], slab.header["ny"], slab.layers],
+        shape=slab_shape(slab),
         n_alloy=slab.alloy,
         binary_sha256=plan["builds"][model]["binary_sha256"],
         input_sha256=r["input_sha256"],
@@ -1266,7 +1266,13 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
         "snapshots",
         "targets_s",
     )
-    return {**outcome(rows, slab), "settings": {k: m[k] for k in verified}}
+    return {
+        **outcome(rows, slab),
+        "shape": m["shape"],
+        "n_sites": s["n_sites"],
+        "n_alloy": m["n_alloy"],
+        "settings": {k: m[k] for k in verified},
+    }
 
 
 def receipt(run: Path, plan_hash: str) -> Record:
@@ -1384,15 +1390,18 @@ def execute(plan_path: Path, tag: str | None = None) -> dict[str, Record]:
 
 def aggregate(results: dict[str, Record]) -> list[Record]:
     """Keep endpoints separate. A missing native observation has its own denominator."""
-    groups: dict[tuple[str, int, str], list[Record]] = {}
+    groups: dict[tuple[str, int, str, tuple[int, ...], int], list[Record]] = {}
     for run in results.values():
-        key = run["model"], run["cr_pct"], run["base"]
+        key = run["model"], run["cr_pct"], run["base"], tuple(run["shape"]), run["n_alloy"]
         groups.setdefault(key, []).append(run)
     return [
         dict(
             model=model,
             cr_pct=pct,
             base=base,
+            shape=list(shape),
+            n_sites=math.prod(shape),
+            n_alloy=alloy,
             seeds=sorted(r["seed"] for r in group),
             n=len(group),
             bottom=sum(r["bottom_dissolved_cr"] > 0 for r in group),
@@ -1404,7 +1413,7 @@ def aggregate(results: dict[str, Record]) -> list[Record]:
             ),
             mean_attached_ni=sum(r["retained"]["attached_ni"] for r in group) / len(group),
         )
-        for (model, pct, base), group in sorted(groups.items())
+        for (model, pct, base, shape, alloy), group in sorted(groups.items())
     ]
 
 

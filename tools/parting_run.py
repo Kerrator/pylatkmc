@@ -20,6 +20,10 @@ else:
     from slab_substrate_patch import Slab, require
 
 
+def slab_shape(slab: Slab) -> list[int]:
+    return [slab.header["nx"], slab.header["ny"], slab.layers]
+
+
 def observer_build(binary: Path) -> Record:
     path = binary.parent / "BUILD-MANIFEST.txt"
     require(path.is_file(), "need an incremental OBSERVE build manifest")
@@ -112,7 +116,7 @@ def direct(binary: Path, run: Path) -> None:
         ini["paths"]["output_root"] == "." and ini["paths"]["initconfig_path"] == "slab.kmcinit",
         "direct runs require local input and output",
     )
-    Slab.read(run / "slab.kmcinit")
+    slab = Slab.read(run / "slab.kmcinit")
     stage(run, {"direct": True}, pins)
     launch(binary, run)
     verify_inputs(run, pins)
@@ -131,6 +135,8 @@ def direct(binary: Path, run: Path) -> None:
             and m["binary_sha256"] == sha(binary)
             and m["input_sha256"] == sha(run / "input.ini")
             and m["slab_sha256"] == pins["slab.kmcinit"]
+            and m["shape"] == slab_shape(slab)
+            and m["n_alloy"] == slab.alloy
             and m["base"] == ("frozen" if ini["physics"].get("frozen_base") else "legacy"),
             "wrong direct-run manifest",
         )

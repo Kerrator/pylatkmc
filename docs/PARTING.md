@@ -194,7 +194,9 @@ and base modes for each composition and slab seed. Unknown plan, build and
 run fields are errors. All INIs are compared before launch, normalizing
 defaults. Only the declared seed and base can change across INIs. A base
 pair differs only in `frozen_base`. Validated results include the effective
-`settings` from the checked manifest.
+`settings` from the checked manifest. Summaries group by model, nominal Cr
+percentage, base, full `[nx, ny, n_layers]` shape and alloy thickness, not
+just site count. The plan still requires one slab draw per composition and seed.
 
 ```json
 {
