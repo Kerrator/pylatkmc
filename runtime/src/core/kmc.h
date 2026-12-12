@@ -108,7 +108,8 @@ typedef struct {
  *
  * Writes (proc, site, dt) to the out parameters if non-NULL. Returns
  * 0 on success, -ENODATA if trapped (r_tot <= 0, at once or after every
- * event left was rejected; no step or time is added), -ERANGE on invalid rates or overflow,
+ * event left was rejected; no step or time is added), -ERANGE on invalid rates,
+ * overflow or a nonadvancing clock,
  * or -EINVAL on bad args.
  * Incremental startup also returns -EINVAL for an asymmetric 1NN list.
  * A failed allocation during incremental startup or for the oracle's

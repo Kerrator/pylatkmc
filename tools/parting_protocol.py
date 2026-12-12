@@ -217,7 +217,7 @@ def check_bracket(row: Record, final_step: int) -> None:
     """Only targets and pre-event records can predict the next event time."""
     kind, t, target, nxt = row["kind"], row["time_s"], row["target_s"], row["next_s"]
     if nxt is not None:
-        require(row["step"] < final_step and number(nxt) and t <= nxt, "bad next time")
+        require(row["step"] < final_step and number(nxt) and t < nxt, "bad next time")
     if kind == "target":
         require(
             number(target)
@@ -232,6 +232,8 @@ def check_bracket(row: Record, final_step: int) -> None:
 
 
 def check_next_time(prev: Record, row: Record) -> None:
+    if row["step"] > prev["step"]:
+        require(row["time_s"] > prev["time_s"], "nonadvancing clock")
     nxt = prev["next_s"]
     if nxt is None:
         return
@@ -241,7 +243,7 @@ def check_next_time(prev: Record, row: Record) -> None:
     elif gap == 1:
         require(row["time_s"] == nxt, "bad next time")
     else:
-        require(row["time_s"] >= nxt, "next time beyond sample")
+        require(row["time_s"] > nxt, "next time beyond sample")
 
 
 def check_stop(rows: list[Record], run: Record) -> None:

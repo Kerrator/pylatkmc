@@ -714,7 +714,8 @@ def check_elapsed(dt: float, prior: Record, row: Record) -> None:
     half_unit = 0.5 * 10 ** (int(f"{dt:.6e}".split("e")[1]) - 6) if dt else 0
     tolerance = half_unit + math.ulp(row["time_s"])
     require(
-        0 <= dt <= elapsed + tolerance
+        elapsed > 0
+        and 0 < dt <= elapsed + tolerance
         and (row["step"] != prior["step"] + 1 or abs(dt - elapsed) <= tolerance),
         "impossible log dt",
     )
@@ -855,7 +856,12 @@ def check_snapshots(
                     pre = unpack(fp, row["before_snapshot"], len(previous))
                     require(
                         number(row["before_time_s"])
-                        and prior["time_s"] <= row["before_time_s"] <= row["time_s"],
+                        and row["before_time_s"] < row["time_s"]
+                        and (
+                            row["before_time_s"] == prior["time_s"]
+                            if step == prior["step"] + 1
+                            else row["before_time_s"] > prior["time_s"]
+                        ),
                         "bad pre-cleanup event time",
                     )
                     events.check(pre, proc, row["site"])
@@ -868,7 +874,7 @@ def check_snapshots(
                     )
                     if step == prior["step"] + 1:
                         require(
-                            previous == pre and row["before_time_s"] == prior["time_s"],
+                            previous == pre,
                             "bad cleanup pre-state",
                         )
                     else:

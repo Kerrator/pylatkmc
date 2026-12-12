@@ -1231,12 +1231,29 @@ def test_sparse_event_sites(packed: Path, case: str) -> None:
         pa.execute(path)
 
 
+def test_nonadvancing_clock_fails_closed(sample: Path) -> None:
+    rows = read_rows(sample)
+    first, second = [r for r in rows if r["kind"] == "native"][:2]
+    wait = -math.log(math.nextafter(1.0, 0.0)) / 4e4
+    assert wait > 0 and first["time_s"] + wait == first["time_s"]
+    for row in rows:
+        if row["step"] == second["step"]:
+            row["time_s"] = first["time_s"]
+    with pytest.raises(ValueError, match="impossible log dt"):
+        pa.check_elapsed(wait, first, second)
+    path = reseal(sample, rows)
+    with pytest.raises(ValueError, match="nonadvancing clock"):
+        pa.execute(path)
+
+
 def test_false_stop_bracket(packed: Path) -> None:
     rows = read_rows(packed)
     t = next(r for r in rows if r["target_s"] == 2)
     before = next(r for r in rows if r["kind"] == "bottom")
     for k in ("step", "channels", "time_s", "layers", "dissolved_cr"):
         t[k] = before[k]
+    # Predict an earlier crossing while leaving room for the later sample.
+    t["next_s"] = (t["target_s"] + rows[-1]["time_s"]) / 2
     file = packed / "snapshots.bin"
     data = bytearray(file.read_bytes())
     i, j = t["snapshot"]["offset"], before["snapshot"]["offset"]

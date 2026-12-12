@@ -213,6 +213,7 @@ int kmc_step_once(KmcContext *ctx,
     if (r_tot <= 0.0) return -ENODATA;
 
     double  dt = 0.0;   /* the waits of every draw this step, added */
+    double event_time = ctx->st->time_s;
     int32_t proc = -1, site = -1;
     for (;;) {
         /* 6. Draw an exact process and site ticket. */
@@ -221,6 +222,14 @@ int kmc_step_once(KmcContext *ctx,
 
         /* 7. Draw a fresh wait after ticket rejection sampling. */
         dt += -log(rng_next_open(ctx->rng)) / r_tot;
+        double next_time = ctx->st->time_s + dt;
+        if (!isfinite(next_time) || !(next_time > event_time)) {
+            fprintf(stderr, "kmc_step_once: clock failed to advance at step %llu "
+                    "(time=%.17g, cumulative wait=%.17g)\n",
+                    (unsigned long long)ctx->st->step, ctx->st->time_s, dt);
+            return -ERANGE;
+        }
+        event_time = next_time;
 
 #ifdef PYLATKMC_REPLAY_ORDER
         rc = incremental_replay_site(ctx->inc, ctx->lat, ctx->st, ctx->af,
@@ -232,9 +241,9 @@ int kmc_step_once(KmcContext *ctx,
         /* Stages the pre-event state for fixed-clock snapshots due before this
          * draw's time; they are written only once a draw is accepted. */
         if (ctx->st->parting)
-            parting_selection(ctx->st->parting, ctx->st->time_s + dt, proc, site,
+            parting_selection(ctx->st->parting, event_time, proc, site,
                               pylatkmc_rate_table[proc].is_electrochemical);
-        rc = observe_before_event(ctx->obs, ctx->st, ctx->st->time_s + dt);
+        rc = observe_before_event(ctx->obs, ctx->st, event_time);
         if (rc != 0) return rc;
 #endif
 
@@ -267,7 +276,7 @@ int kmc_step_once(KmcContext *ctx,
     }
 
     /* 9. Tick. */
-    ctx->st->time_s += dt;
+    ctx->st->time_s = event_time;
     ctx->st->step   += 1;
 
 #ifdef PYLATKMC_OBSERVE

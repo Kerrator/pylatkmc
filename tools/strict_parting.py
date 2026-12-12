@@ -86,7 +86,7 @@ def native_clocks(path: Path, pin: Record, steps: Sequence[int], run: Record) ->
                     kind == "cleanup_hit"
                     and number(before)
                     and last < step
-                    and previous <= before <= t
+                    and previous <= before < t
                     and (last != step - 1 or before == previous),
                     "bad pre-cleanup event time",
                 )
