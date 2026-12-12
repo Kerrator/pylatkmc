@@ -1,8 +1,7 @@
 """build_initial_config.py — generate a .kmcinit for latkmc.
 
 3D FCC(100) slab of nx × ny surface sites × nz layers (nz ≥ 3). Neighbours
-are computed from Cartesian positions with PBC in xy only, mirroring
-Analysis/lattice_3d.py.compute_3d_site_graph.
+are generated plane by plane with periodic x and y and open z.
 
 Site layout:
   - Even layers (k=0, 2, ...): sites at (i, j, k*ls) * (nn_dist, nn_dist, 1)
@@ -14,7 +13,7 @@ Site classification:
   - Second-from-top (k = nz-2) → SC_SUBSURFACE
   - Everything else → SC_BULK_LIKE
 
-Direction-family labels (computed from the Cartesian edge vector with PBC):
+Direction-family labels for the periodic FCC displacements:
   - |dz| ≈ 0, |d_xy| ≈ nn_dist              → DF_110_INPLANE (1NN axial)
   - |dz| ≈ 0, |d_xy| ≈ sqrt(2)*nn_dist      → DF_100_INPLANE (2NN diag)
   - |dz| ≈ ls, any |d_xy|                   → DF_111_INTERLAYER (1NN across layers)
@@ -28,10 +27,14 @@ import argparse
 import struct
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
-from kmcfmt import INITCONFIG_MAGIC, write_header
-from scipy.spatial import cKDTree
+
+if TYPE_CHECKING or __package__:
+    from tools.kmcfmt import INITCONFIG_MAGIC, write_header
+else:
+    from kmcfmt import INITCONFIG_MAGIC, write_header
 
 SPECIES_ID = {"Ni": 1, "Fe": 2, "Cr": 3}
 A_LATTICE = {"Ni": 3.524, "Fe": 3.524, "Cr": 3.524}
@@ -80,19 +83,20 @@ def build_fcc100_slab(
 
     ls = nn_dist / np.sqrt(2.0)  # layer spacing, a/2 for FCC(100)
     nz_total = nz + n_adatom_layers
-    sites: list[tuple[float, float, float, int]] = []
-    for k in range(nz_total):
-        dx = 0.5 * nn_dist if (k % 2 == 1) else 0.0
-        dy = 0.5 * nn_dist if (k % 2 == 1) else 0.0
-        for i in range(nx):
-            for j in range(ny):
-                x = i * nn_dist + dx
-                y = j * nn_dist + dy
-                z = k * ls
-                sites.append((x, y, z, k))
+    if nx < 1 or ny < 1 or nz_total > 128:
+        raise ValueError("expected positive nx, ny and at most 128 layers (int8 layer index)")
 
-    positions = np.array([(s[0], s[1], s[2]) for s in sites], dtype=np.float32)
-    layer_index = np.array([s[3] for s in sites], dtype=np.int8)
+    # Keep the original multiply then add in float64, rounding only on storage.
+    planes = np.empty((nz_total, nx, ny, 3), dtype=np.float32)
+    x = np.arange(nx, dtype=np.float64) * nn_dist
+    y = np.arange(ny, dtype=np.float64) * nn_dist
+    for k in range(nz_total):
+        shift = 0.5 * nn_dist if k % 2 else 0.0
+        planes[k, :, :, 0] = x[:, None] + shift
+        planes[k, :, :, 1] = y + shift
+        planes[k, :, :, 2] = k * ls
+    positions = planes.reshape(-1, 3)
+    layer_index = np.repeat(np.arange(nz_total, dtype=np.int8), nx * ny)
 
     # Site class is computed for the *atom-occupied* slab — the adatom
     # layers above are flagged SC_BULK_LIKE because the static-active
@@ -100,7 +104,7 @@ def build_fcc100_slab(
     # downward 1NN, well below bulk's 12, so they're "active" by
     # geometry).
     top = nz - 1  # top atom layer (NOT top of total grid)
-    site_class = np.full(len(sites), SC_BULK_LIKE, dtype=np.uint8)
+    site_class = np.full(len(positions), SC_BULK_LIKE, dtype=np.uint8)
     site_class[layer_index == top] = SC_SURFACE
     site_class[layer_index == top - 1] = SC_SUBSURFACE
 
@@ -120,6 +124,9 @@ def compute_neighbors_with_pbc(
     minimum-imaged. cutoff = cutoff_factor * nn_dist (use 1.1 for 1NN, sqrt(2)*1.05
     for 2NN). Sites don't include themselves.
     """
+    # The XYZ converter still needs a general Cartesian search with custom cutoffs.
+    from scipy.spatial import cKDTree  # type: ignore[import-untyped]
+
     n = len(positions)
     cell_arr = np.asarray(cell, dtype=np.float64)
     # Replicate positions to 3x3 in xy for PBC search (periodicity is only in xy
@@ -148,50 +155,72 @@ def compute_neighbors_with_pbc(
     return out
 
 
-def classify_direction(disp: np.ndarray, nn_dist: float) -> int:
-    """Classify a Cartesian edge displacement into a DF_* enum."""
-    dx, dy, dz = float(disp[0]), float(disp[1]), float(disp[2])
-    d_xy = np.hypot(dx, dy)
-    ls = nn_dist / np.sqrt(2.0)
-    tol = 0.1 * nn_dist
-
-    if abs(dz) < tol:
-        if abs(d_xy - nn_dist) < tol:
-            return DF_110_INPLANE
-        if abs(d_xy - np.sqrt(2.0) * nn_dist) < tol:
-            return DF_100_INPLANE
-        return DF_UNRESOLVED
-    if abs(abs(dz) - ls) < tol:
-        return DF_111_INTERLAYER
-    if abs(abs(dz) - 2 * ls) < tol and d_xy < tol:
-        return DF_001_EXCHANGE
-    return DF_UNRESOLVED
-
-
-def adj_to_csr(
-    adj: list[list[tuple[int, np.ndarray]]],
-    classify_dir,
+def fcc100_csr(
+    nx: int, ny: int, layers: int, *, second: bool
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Deduplicate + sort each site's neighbour list, then pack into CSR.
-    Returns (offsets, indices, dir_family)."""
-    n = len(adj)
-    offsets = np.zeros(n + 1, dtype=np.int32)
-    all_items: list[tuple[int, int]] = []  # (neighbor_idx, dir_family)
-    for s, items in enumerate(adj):
-        seen: dict[int, int] = {}
-        for j, disp in items:
-            # PBC images can land the same neighbor j multiple times; prefer
-            # the minimum-image displacement (smallest magnitude).
-            df = classify_dir(disp)
-            if j in seen:
-                continue
-            seen[j] = df
-        sorted_neighbors = sorted(seen.items())
-        offsets[s + 1] = offsets[s] + len(sorted_neighbors)
-        all_items.extend(sorted_neighbors)
-    indices = np.array([it[0] for it in all_items], dtype=np.int32)
-    dir_family = np.array([it[1] for it in all_items], dtype=np.uint8)
-    return offsets, indices, dir_family
+    """Pack a regular FCC(100) shell using sorted, reusable single-plane rows."""
+    area = nx * ny
+    grid = np.arange(area, dtype=np.int32).reshape(nx, ny)
+
+    def plane(shifts: list[tuple[int, int]]) -> np.ndarray:
+        # Periodic images can coincide for widths 1 or 2. Deduplicate the
+        # shifts once for the whole plane, just as the search did per site.
+        unique: list[tuple[int, int]] = []
+        for dx, dy in shifts:
+            wrapped = dx % nx, dy % ny
+            if wrapped not in unique:
+                unique.append(wrapped)
+        rows = np.empty((area, len(unique)), dtype=np.int32)
+        for col, (dx, dy) in enumerate(unique):
+            rows[:, col] = np.roll(grid, (-dx, -dy), axis=(0, 1)).ravel()
+        rows.sort(axis=1)
+        return rows
+
+    if second:
+        # With a one-site period every diagonal already occurs in the first shell.
+        diagonal = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+        same = plane(diagonal if nx > 1 and ny > 1 else [])
+        even = odd = grid.reshape(area, 1)
+        gap = 2
+        same_code, other_code = DF_100_INPLANE, DF_001_EXCHANGE
+    else:
+        same = plane([(0, 1), (0, -1), (1, 0), (-1, 0)])
+        # Adjacent layers are half a pitch ahead of even planes and behind odd ones.
+        even = plane([(0, 0), (-1, 0), (0, -1), (-1, -1)])
+        odd = plane([(0, 0), (1, 0), (0, 1), (1, 1)])
+        gap = 1
+        same_code, other_code = DF_110_INPLANE, DF_111_INTERLAYER
+
+    width = even.shape[1]
+    count = area * (layers * same.shape[1] + 2 * (layers - gap) * width)
+    if count > np.iinfo(np.int32).max:
+        raise ValueError("too many neighbours for int32 CSR offsets")
+    offsets = np.empty(area * layers + 1, dtype=np.int32)
+    indices = np.empty(count, dtype=np.int32)
+    directions = np.empty(count, dtype=np.uint8)
+    offsets[0] = 0
+    row_numbers = np.arange(1, area + 1, dtype=np.int32)
+    start = 0
+    for z in range(layers):
+        other = odd if z % 2 else even
+        # Site IDs increase with z. Concatenating the sorted lower, same
+        # and upper blocks preserves the global order even at periodic seams.
+        lo = width if z >= gap else 0
+        hi = lo + same.shape[1]
+        degree = hi + (width if z + gap < layers else 0)
+        end = start + area * degree
+        offsets[z * area + 1 : (z + 1) * area + 1] = start + row_numbers * degree
+        rows = indices[start:end].reshape(area, degree)
+        codes = directions[start:end].reshape(area, degree)
+        if lo:
+            rows[:, :lo] = other + (z - gap) * area
+        rows[:, lo:hi] = same + z * area
+        if hi < degree:
+            rows[:, hi:] = other + (z + gap) * area
+        codes.fill(other_code)
+        codes[:, lo:hi] = same_code
+        start = end
+    return offsets, indices, directions
 
 
 def main() -> int:
@@ -254,20 +283,8 @@ def main() -> int:
     n_sites = positions.shape[0]
     nz_total = args.nz + args.n_adatom_layers
 
-    # 1NN within 1.1*nn_dist; 2NN within sqrt(2)*nn_dist*1.05
-    adj_1nn = compute_neighbors_with_pbc(positions, cell, nn_dist, 1.1)
-    adj_2nn_raw = compute_neighbors_with_pbc(positions, cell, nn_dist, np.sqrt(2.0) * 1.05)
-    # Exclude 1NN from 2NN list.
-    adj_2nn: list[list[tuple[int, np.ndarray]]] = []
-    for s in range(n_sites):
-        nn1_set = {j for j, _ in adj_1nn[s]}
-        adj_2nn.append([(j, d) for j, d in adj_2nn_raw[s] if j not in nn1_set])
-
-    def classifier(d: np.ndarray) -> int:
-        return classify_direction(d, nn_dist)
-
-    nn1_offsets, nn1_indices, nn1_dir = adj_to_csr(adj_1nn, classifier)
-    nn2_offsets, nn2_indices, nn2_dir = adj_to_csr(adj_2nn, classifier)
+    nn1_offsets, nn1_indices, nn1_dir = fcc100_csr(args.nx, args.ny, nz_total, second=False)
+    nn2_offsets, nn2_indices, nn2_dir = fcc100_csr(args.nx, args.ny, nz_total, second=True)
 
     # Species: either homogeneous (primary element) OR random alloy from --composition.
     rng = np.random.default_rng(args.seed)
@@ -353,16 +370,21 @@ def main() -> int:
         write_header(fp, INITCONFIG_MAGIC, header)
         fp.write(struct.pack("<I", 1))  # payload version
 
-        fp.write(positions.astype(np.float32, copy=False).tobytes())
-        fp.write(nn1_offsets.astype(np.int32, copy=False).tobytes())
-        fp.write(nn1_indices.astype(np.int32, copy=False).tobytes())
-        fp.write(nn2_offsets.astype(np.int32, copy=False).tobytes())
-        fp.write(nn2_indices.astype(np.int32, copy=False).tobytes())
-        fp.write(layer_index.tobytes())
-        fp.write(site_class.tobytes())
-        fp.write(species.tobytes())
-        fp.write(nn1_dir.tobytes())
-        fp.write(nn2_dir.tobytes())
+        # All arrays are contiguous and already have their on-disk dtype.
+        # Pass buffers directly to avoid a second full copy of either shell.
+        for array in (
+            positions,
+            nn1_offsets,
+            nn1_indices,
+            nn2_offsets,
+            nn2_indices,
+            layer_index,
+            site_class,
+            species,
+            nn1_dir,
+            nn2_dir,
+        ):
+            fp.write(array.data)
 
     sz = args.output.stat().st_size
     nn1_avg = nn1_indices.size / n_sites
