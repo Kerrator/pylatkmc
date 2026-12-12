@@ -1597,7 +1597,7 @@ def test_cleanup_requires_live_anchor() -> None:
 
 
 @pytest.mark.parametrize("species", [CR, NI], ids=["Cr-dissolution", "Ni-cleanup"])
-@pytest.mark.parametrize("case", ["Y09", "Y10"])
+@pytest.mark.parametrize("case", ["Y09", "Y10", "Z01", "Z16"])
 def test_balanced_loss_transfers(case: str, species: int) -> None:
     """Keep the signed moment and occupancy of the audited Cr intervals.
 
@@ -1605,6 +1605,7 @@ def test_balanced_loss_transfers(case: str, species: int) -> None:
     Unchanged sites cancel, so only the changed species endpoints are needed.
     """
     slab = Slab(dict(nx=24, ny=24, n_layers=31), b"", 0, [])
+    hops = 0
     if case == "Y09":
         start, up, down = 600000, 15, 19
         departures = [1701, 1725, 7402, 7906, 8026, 8579, 8818, 8843, 8986, 9010, 9107, 9131]
@@ -1612,12 +1613,40 @@ def test_balanced_loss_transfers(case: str, species: int) -> None:
         losses = [4, 4, 11, 12, 13, 13, 13, 14, 14, 14, 15]
         move = [(11, 2), (12, 6), (13, 28)]
         error = "species moves .*35 > 34"
-    else:
+    elif case == "Y10":
         start, up, down = 5250000, 8, 4
         departures, arrivals = [9436, 9940, 9964], [9435]
         losses = [18, 20]
         move = [(18, 13), (20, 25)]
         error = "exchange geometry .*14 > 12"
+    else:
+        start, up, down, hops = 7300000, 44, 33, 6
+        departures = [
+            8766,
+            9030,
+            9078,
+            9366,
+            9414,
+            9438,
+            9510,
+            9534,
+            9558,
+            9582,
+            9989,
+            10037,
+            10061,
+            10085,
+            10133,
+        ]
+        arrivals = [8909, 8933, 9054, 9607]
+        losses = [15, 17, 17, 17, 17, 18, 18, 18, 18, 18, 19]
+        if case == "Z01":
+            replacement = [2, 2, 12, 17, 17, 18, 19, 21, 30, 30, 30]
+            error = "mixed geometry .*85 > 83"
+        else:
+            replacement = [2, 6, 8, 13, 13, 18, 23, 25, 25, 27, 27]
+            error = "mixed geometry .*86 > 84"
+        move = list(zip(losses, replacement, strict=True))
 
     def record(step: int) -> Record:
         return dict(
@@ -1637,7 +1666,8 @@ def test_balanced_loss_transfers(case: str, species: int) -> None:
         loss, net, other = 8, 10, "hop_cr_cr"
         up, down = down, up
     b["channels"].update(surface_exchange_cr_up=up, surface_exchange_ni_up=down)
-    b["channels"][other] = 50000 - up - down - b["dissolved_cr"]
+    b["channels"]["hop_cr_cr" if species == CR else "hop_cr_ni"] = hops
+    b["channels"][other] = 50000 - up - down - hops - b["dissolved_cr"]
     layers = b["layers"]
     for i in departures:
         before[i] = species

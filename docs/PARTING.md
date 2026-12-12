@@ -243,7 +243,10 @@ and total rate at writer precision.
 
 For sparse pilots, the validator unpacks every indexed occupancy, independently
 rebuilds bath and solid connectivity, and checks all plane counts, access,
-breakup, event brackets, action budgets and cross-plane traffic. It checks
+breakup, event brackets, action budgets and cross-plane traffic. For each
+species it matches departures to arrivals and loss planes. In doubled FCC
+coordinates the minimum cost cannot exceed exchanges plus twice the hops
+minus the absolute signed hop displacement. It checks
 process eligibility against each recorded attack and crossing pre-state.
 The first eligible stop must follow the time bracket, including when the
 stop rule waits for the next sample. Sparse snapshots cannot establish

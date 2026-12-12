@@ -759,6 +759,7 @@ def snapshot_interval(
     require(len(changed) <= 2 * gap - dissolutions + removed, "snapshot exceeds action budget")
     delta = {k: v - prior["channels"][k] for k, v in row["channels"].items()}
     swaps = sum(delta.get(k, 0) for k in SWAPS)
+    cr_up = delta.get("surface_exchange_cr_up", 0) - delta.get("surface_exchange_ni_up", 0)
     ledger = ledger_change(prior, row)
     for col, (species, hop) in enumerate(((NI, "hop_cr_ni"), (CR, "hop_cr_cr"))):
         check_transport(
@@ -770,6 +771,7 @@ def snapshot_interval(
             [d[4 + col] for d in ledger],
             delta[hop],
             swaps,
+            cr_up if species == CR else -cr_up,
         )
 
 

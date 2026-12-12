@@ -103,23 +103,38 @@ def check_transport(
     net: list[int],
     hops: int,
     exchanges: int,
+    signed_exchange: int,
 ) -> None:
-    """Charge each move to its arrival plane, counting overlapping evidence once."""
+    """Bound moves by plane, then match endpoints in doubled FCC coordinates.
+
+    Each exchange and each vertical hop costs one; a lateral hop costs two.
+    The signed hop displacement forces at least that many vertical hops.
+    Sorted plane matching costs the sum of absolute cut flows. Each site
+    arrival adds at most the larger periodic half-width to this assignment;
+    if it fits, the minimum fits without building a dense cost matrix.
+    """
     by_plane = [0] * len(net)
     for site in arrivals:
         by_plane[site // (nx * ny)] += 1
-    flow = required = 0
-    for observed, change in zip(by_plane, net, strict=True):
+    flow = required = vertical = moment = 0
+    for plane, (observed, change) in enumerate(zip(by_plane, net, strict=True)):
         # Positive flow is upward across a cut. Inward traffic reaches
         # this plane from below (previous cut) and above (current cut).
         below = flow
         flow -= change
+        vertical += abs(flow)
+        moment += plane * change
         inward = max(0, below) + max(0, -flow)
         required += max(observed, inward)
     require(
         required <= hops + exchanges,
         f"snapshot exceeds species moves ({required} > {hops + exchanges})",
     )
-    if not hops:
-        minimum = exchange_cost(nx, ny, departures, arrivals, losses)
-        require(minimum <= exchanges, f"impossible exchange geometry ({minimum} > {exchanges})")
+    forced = abs(moment - signed_exchange)
+    require(forced <= hops, "impossible signed layer transfer")
+    budget = exchanges + 2 * hops - forced
+    if vertical + len(arrivals) * max(nx, ny) <= budget:
+        return
+    minimum = exchange_cost(nx, ny, departures, arrivals, losses)
+    kind = "mixed" if hops else "exchange"
+    require(minimum <= budget, f"impossible {kind} geometry ({minimum} > {budget})")
