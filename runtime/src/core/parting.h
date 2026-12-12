@@ -10,7 +10,7 @@
 typedef struct Parting Parting;
 
 int parting_open(State *, const Lattice *, const InputConfig *, Observe *, const char *dir);
-void parting_selection(Parting *, double next, int proc, int site, int chemical);
+void parting_selection(Parting *, KmcTime next, int proc, int site, int chemical);
 void parting_end_event(Parting *);
 void parting_reject(Parting *);
 void parting_actions(Parting *, const State *, const StateAction *, int n);

@@ -398,6 +398,7 @@ class _CState(ctypes.Structure):
         ("n_dissolution", ctypes.c_uint64),
         ("n_detached_removed", ctypes.c_uint64 * 4),
         ("last_apply_rc", I32),
+        ("time_lo_s", ctypes.c_double),
     ]
 
 
@@ -980,7 +981,10 @@ def test_rejected_event_leaves_no_trace(runtime, name, z, moved) -> None:
         loop.close()
 
 
-def test_maximum_wait_uniform_cannot_freeze_clock(runtime: Callable[[str, int], _Runtime]) -> None:
+@pytest.mark.parametrize("exhausted", [False, True])
+def test_maximum_wait_uniform_cannot_freeze_clock(
+    runtime: Callable[[str, int], _Runtime], exhausted: bool
+) -> None:
     rt = runtime("unguarded", 0)
     for p, name in enumerate(rt.names):
         rt.lib.avail_sites_set_rate(rt.as_, p, float(name == "hop__nn1_down_pp__ni"))
@@ -989,16 +993,23 @@ def test_maximum_wait_uniform_cannot_freeze_clock(runtime: Callable[[str, int], 
     loop = _Loop(rt, species, seed=3)
     try:
         st = _CState.from_address(loop.st)
-        st.step, st.time_s = 1, 2.0
+        st.step, st.time_s, st.time_lo_s = (1, 2.0**60, 2.0) if exhausted else (1, 2.0, 0.0)
         # One unit ticket consumes no words. rotl(UINT64_MAX, 23) is all ones.
         loop.rng[:] = [0, 0, 0, 2**64 - 1]
         reference = type(loop.rng)(*loop.rng)
         u = rt.lib.rng_next_open(reference)
         assert u == math.nextafter(1.0, 0.0)
         assert -math.log(u) > 0 and st.time_s - math.log(u) == st.time_s
-        assert rt.lib.kmc_step_once(loop.ctx, None, None, None) == -errno.ERANGE
+        result = rt.lib.kmc_step_once(loop.ctx, None, None, None)
         assert list(loop.rng) == list(reference)
-        assert (st.step, st.time_s, list(loop.species)) == (1, 2.0, species)
+        if exhausted:
+            assert result == -errno.ERANGE
+            assert (st.step, st.time_s, st.time_lo_s) == (1, 2.0**60, 2.0)
+            assert list(loop.species) == species
+        else:
+            assert result == 0
+            assert (st.step, st.time_s, st.time_lo_s) == (2, 2.0, -math.log(u))
+            assert list(loop.species) != species
         assert rt.lib.avail_sites_r_tot(rt.as_) == 1.0
     finally:
         loop.close()

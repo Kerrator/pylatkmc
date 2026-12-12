@@ -68,7 +68,7 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #            (kmc.c). The commits after it change only OBSERVE-only code,
 #            Python and fixtures, so the off-build is that program.
 #   57cf96c  Integer process tickets and a strictly advancing event clock.
-OFF_BASE: str | None = "57cf96cd7e59ae977023433989a91db5099fb31f"
+OFF_BASE: str | None = None
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 
 

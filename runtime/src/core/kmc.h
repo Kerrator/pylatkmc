@@ -94,7 +94,8 @@ typedef struct {
  *   3. for each active site: touchup_a(lat, st, as, site)
  *   4. avail_sites_refresh_cum_rates(as)
  *   5. avail_sites_select(as, rng, rng_next_u64, &proc, &site)
- *   6. draw the wait dt = -log(rng_next_open(rng))/r_tot
+ *   6. draw dt = -log(rng_next_open(rng))/r_tot; advance the candidate
+ *      (time_s, time_lo_s) by TwoSum, publishing only on acceptance
  *   7. apply_table[proc](st, lat, site) → HopOutcome
  *   8. update unwrapped_xyz for the moved vacancy (single-vacancy hop heuristic)
  *

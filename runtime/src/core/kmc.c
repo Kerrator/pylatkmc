@@ -67,6 +67,7 @@
 #include "kmc.h"
 
 #include <errno.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -160,6 +161,26 @@ static int apply_event(KmcContext *ctx, int32_t proc, int32_t site)
     return 0;
 }
 
+_Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 &&
+               FLT_EVAL_METHOD == 0, "KMC clock requires binary64 evaluation");
+#ifdef __FAST_MATH__
+#error "KMC TwoSum requires strict floating-point arithmetic"
+#endif
+
+static KmcTime two_sum(double left, double right)
+{
+    double sum = left + right;
+    double part = sum - left;
+    double error = (left - (sum - part)) + (right - part);
+    return (KmcTime){sum, error};
+}
+
+static KmcTime add_wait(KmcTime time, double wait)
+{
+    KmcTime sum = two_sum(time.hi, wait);
+    return two_sum(sum.hi, sum.lo + time.lo);
+}
+
 int kmc_step_once(KmcContext *ctx,
                   int32_t *out_proc, int32_t *out_site, double *out_dt)
 {
@@ -212,8 +233,8 @@ int kmc_step_once(KmcContext *ctx,
 #endif
     if (r_tot <= 0.0) return -ENODATA;
 
-    double  dt = 0.0;   /* the waits of every draw this step, added */
-    double event_time = ctx->st->time_s;
+    KmcTime elapsed = {0};
+    KmcTime event_time = state_time(ctx->st);
     int32_t proc = -1, site = -1;
     for (;;) {
         /* 6. Draw an exact process and site ticket. */
@@ -221,14 +242,16 @@ int kmc_step_once(KmcContext *ctx,
         if (rc != 0) return rc;
 
         /* 7. Draw a fresh wait after ticket rejection sampling. */
-        dt += -log(rng_next_open(ctx->rng)) / r_tot;
-        double next_time = ctx->st->time_s + dt;
-        if (!isfinite(next_time) || !(next_time > event_time)) {
+        double dt = -log(rng_next_open(ctx->rng)) / r_tot;
+        KmcTime next_time = add_wait(event_time, dt);
+        if (!(dt > 0.0) || !isfinite(next_time.hi) || !isfinite(next_time.lo)
+            || kmc_time_compare(next_time, event_time) <= 0) {
             fprintf(stderr, "kmc_step_once: clock failed to advance at step %llu "
-                    "(time=%.17g, cumulative wait=%.17g)\n",
-                    (unsigned long long)ctx->st->step, ctx->st->time_s, dt);
+                    "(time=%.17g, residual=%.17g, wait=%.17g)\n",
+                    (unsigned long long)ctx->st->step, event_time.hi, event_time.lo, dt);
             return -ERANGE;
         }
+        elapsed = add_wait(elapsed, dt);
         event_time = next_time;
 
 #ifdef PYLATKMC_REPLAY_ORDER
@@ -276,7 +299,8 @@ int kmc_step_once(KmcContext *ctx,
     }
 
     /* 9. Tick. */
-    ctx->st->time_s = event_time;
+    ctx->st->time_s = event_time.hi;
+    ctx->st->time_lo_s = event_time.lo;
     ctx->st->step   += 1;
 
 #ifdef PYLATKMC_OBSERVE
@@ -289,7 +313,7 @@ int kmc_step_once(KmcContext *ctx,
 
     if (out_proc) *out_proc = proc;
     if (out_site) *out_site = site;
-    if (out_dt)   *out_dt   = dt;
+    if (out_dt)   *out_dt   = elapsed.hi;
     return 0;
 }
 
@@ -373,11 +397,11 @@ int kmc_run(KmcContext *ctx)
 #ifdef PYLATKMC_OBSERVE
         /* sample_after_max_time: past the horizon, stop only at a native
          * sample step, so the last frame written lies beyond max_time_s. */
-        if (cfg->max_time_s > 0 && ctx->st->time_s >= cfg->max_time_s
+        if (cfg->max_time_s > 0 && kmc_time_vs_target(state_time(ctx->st), cfg->max_time_s) >= 0
             && (cfg->stop_rule != KMC_STOP_SAMPLE_AFTER_MAX_TIME
                 || ctx->st->step % cfg->sample_every == 0)) break;
 #else
-        if (cfg->max_time_s > 0 && ctx->st->time_s >= cfg->max_time_s) break;
+        if (cfg->max_time_s > 0 && kmc_time_vs_target(state_time(ctx->st), cfg->max_time_s) >= 0) break;
 #endif
 
         int32_t proc_done = -1, site_done = -1;

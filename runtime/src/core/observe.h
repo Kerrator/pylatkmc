@@ -69,7 +69,7 @@ int  observe_open(Observe **out, const ObserveConfig *cfg, const Lattice *lat);
  * target t_k < next_time_s is due, it copies the pre-event state, and keeps
  * next_time_s as the latest draw's time. -ERANGE if a due target lies before
  * st->time_s. NULL obs: no-op. */
-int  observe_before_event(Observe *obs, const State *st, double next_time_s);
+int  observe_before_event(Observe *obs, const State *st, KmcTime next_time_s);
 
 /* After a successful (accepted) step that applied Process `proc`, st the state
  * after it. First writes every due target t_k below the accepted draw's time

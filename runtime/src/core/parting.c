@@ -27,14 +27,15 @@ struct Parting {
     uint64_t offset;
     StateAction *undo;
     size_t used;
-    double before_time;
+    KmcTime before_time;
     Layer *layers;
     int *queue;
     uint8_t *seen;
     int area, top, threshold, blocked, next_target;
     int proc, site, chemical, in_event, started_above, event_above, bottom, failed;
     int bottom_wet, bottom_attached;
-    double next;
+    KmcTime next;
+    uint64_t high_repeats;
     uint64_t rejects;
 };
 
@@ -100,7 +101,7 @@ static void snapshot(Parting *p, const uint8_t *species, const char *key)
 
 /* Zero target/next denotes "not applicable" internally. Output null for both. */
 static void checkpoint(Parting *p, const State *st, const char *kind,
-                       double target, double next, int attack)
+                       double target, int has_next, int attack)
 {
     const Lattice *lat = p->lat;
     FILE *fp = p->fp;
@@ -117,11 +118,13 @@ static void checkpoint(Parting *p, const State *st, const char *kind,
             wet |= p->seen[lat->nn1_indices[j]];
     flood(p, st, 0);
 
-    fprintf(fp, "{\"schema\":3,\"kind\":\"%s\",\"step\":%" PRIu64 ",\"time_s\":%.17g,\"target_s\":",
-            kind, st->step, st->time_s);
+    fprintf(fp, "{\"schema\":3,\"kind\":\"%s\",\"step\":%" PRIu64 ",\"time_s\":%.17g,"
+            "\"time_lo_s\":%.17g,\"high_repeats\":%" PRIu64 ",\"target_s\":",
+            kind, st->step, st->time_s, st->time_lo_s, p->high_repeats);
     if (target) fprintf(fp, "%.17g", target); else fputs("null", fp);
     fputs(",\"next_s\":", fp);
-    if (next) fprintf(fp, "%.17g", next); else fputs("null", fp);
+    if (has_next) fprintf(fp, "%.17g,\"next_lo_s\":%.17g", p->next.hi, p->next.lo);
+    else fputs("null,\"next_lo_s\":null", fp);
     if (p->snapshots) {
         snapshot(p, st->species, "snapshot");
         /* Cleanup can create a hit that the event alone did not predict.
@@ -133,7 +136,8 @@ static void checkpoint(Parting *p, const State *st, const char *kind,
                 StateAction a = p->undo[j-1];
                 p->seen[a.site] = a.before;
             }
-            fprintf(fp, ",\"before_time_s\":%.17g", p->before_time);
+            fprintf(fp, ",\"before_time_s\":%.17g,\"before_time_lo_s\":%.17g",
+                    p->before_time.hi, p->before_time.lo);
             snapshot(p, p->seen, "before_snapshot");
         }
     }
@@ -240,7 +244,7 @@ invalid:
     return -EINVAL;
 }
 
-void parting_selection(Parting *p, double next, int proc, int site, int chemical)
+void parting_selection(Parting *p, KmcTime next, int proc, int site, int chemical)
 {
     p->next = next;
     p->proc = proc;
@@ -274,22 +278,21 @@ void parting_actions(Parting *p, const State *st, const StateAction *actions, in
 {
     int event = p->in_event;
     if (event) {
-        if (!isfinite(p->next)) p->failed = -ERANGE;
         while (p->next_target < p->cfg->n_targets &&
-               p->cfg->targets[p->next_target] < p->next)
-            checkpoint(p, st, "target", p->cfg->targets[p->next_target++], p->next, 0);
+               kmc_time_vs_target(p->next, p->cfg->targets[p->next_target]) > 0)
+            checkpoint(p, st, "target", p->cfg->targets[p->next_target++], 1, 0);
 
         /* Checkpoint z=2 attacks until the first wet, attached loss.
          * A dry first attack cannot stand in for that later outcome. */
         p->bottom = p->chemical && st->species[p->site] == SP_CR &&
                     p->lat->layer_index[p->site] == 2 &&
                     !(p->bottom_wet && p->bottom_attached);
-        if (p->bottom) checkpoint(p, st, "before_bottom", 0, p->next, 1);
+        if (p->bottom) checkpoint(p, st, "before_bottom", 0, 1, 1);
     }
     if (p->undo && (st->step + event) % p->cfg->detached_removal_every == 0) {
         if (event) {
             p->used = 0;
-            p->before_time = st->time_s;
+            p->before_time = state_time(st);
         }
         if (p->used + n > (size_t)p->lat->n_sites * 2) {
             p->failed = -EOVERFLOW;
@@ -304,9 +307,10 @@ void parting_actions(Parting *p, const State *st, const StateAction *actions, in
         /* Restore the small ledger for the pre-crossing snapshot only.
          * The lattice itself has not yet been changed. */
         for (int i = n-1; i >= 0; --i) update(p, &actions[i], -1);
-        checkpoint(p, st, "before_crossing", 0, p->next, 0);
+        checkpoint(p, st, "before_crossing", 0, 1, 0);
         for (int i = 0; i < n; ++i) update(p, &actions[i], 1);
     }
+    if (event && p->next.hi == st->time_s) ++p->high_repeats;
     for (int i = 0; i < n; ++i) {
         const StateAction *a = &actions[i];
         Layer *l = &p->layers[p->lat->layer_index[a->site]];
@@ -352,7 +356,8 @@ int parting_close(State *st, int run_rc)
 {
     Parting *p = st->parting;
     if (!p) return 0;
-    if (p->next_target < p->cfg->n_targets && p->cfg->targets[p->next_target] == st->time_s)
+    if (p->next_target < p->cfg->n_targets &&
+        kmc_time_vs_target(state_time(st), p->cfg->targets[p->next_target]) == 0)
         checkpoint(p, st, "target", p->cfg->targets[p->next_target++], 0, 0);
     checkpoint(p, st, "stop", 0, 0, 0);
     int rc = p->failed;
