@@ -348,6 +348,7 @@ def _declare(lib: ctypes.CDLL) -> None:
         "active_filter_compute_static": (None, [VP, VP]),
         "active_filter_free": (None, [VP]),
         "rng_seed": (None, [VP, ctypes.c_uint64, ctypes.c_uint32]),
+        "rng_next_double": (ctypes.c_double, [VP]),
         "pylatkmc_test_state_size": (ctypes.c_size_t, []),
         "pylatkmc_test_state_last_apply_rc_offset": (ctypes.c_size_t, []),
         "rng_next2": (
@@ -979,6 +980,19 @@ def test_rejected_event_leaves_no_trace(runtime, name, z, moved) -> None:
     finally:
         st.vac_idx_of, lat.positions = real_idx, real_pos
         loop.close()
+
+
+def test_zero_wait_draw_preserves_selection(runtime: Callable[[str, int], _Runtime]) -> None:
+    lib = runtime("unguarded", 0).lib
+    state = (ctypes.c_uint64 * 4)(0, 0, 1, 0)
+    reference = type(state)(*state)
+    assert lib.rng_next_double(reference) == lib.rng_next_double(reference) == 0.0
+    expected = lib.rng_next_double(reference)
+    selection, wait = ctypes.c_double(), ctypes.c_double()
+    lib.rng_next2(state, ctypes.byref(selection), ctypes.byref(wait))
+    assert selection.value == 0.0
+    assert 0.0 < wait.value == expected < 1.0
+    assert list(state) == list(reference)
 
 
 def test_rejected_event_is_removed_and_the_step_drawn_again(runtime) -> None:
