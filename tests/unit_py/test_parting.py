@@ -1218,3 +1218,331 @@ def test_metadata_freshness(sample: Path, case: str, tmp_path: Path) -> None:
         os.link(source, tmp_path / "alias")
     with pytest.raises(ValueError, match="single|linked|receipt|launch_id|regular"):
         pa.execute(plan)
+
+
+def pack_occupancy(data: bytearray, row: Record, state: bytearray) -> None:
+    block = bytearray((len(state) + 3) // 4)
+    for i, sp in enumerate(state):
+        block[i // 4] |= (2 if sp == CR else sp) << (2 * (i % 4))
+    offset = row["snapshot"]["offset"]
+    row["snapshot"]["sha256"] = hashlib.sha256(block).hexdigest()
+    data[offset : offset + len(block)] = block
+
+
+def snapshot_row(slab: Slab, data: bytearray, state: bytearray, step: int, kind: str) -> Record:
+    row = dict(
+        kind=kind,
+        step=step,
+        layers=[r + [0] * 6 for r in strict.topology(slab, state)],
+        dissolved_cr=0,
+        channels=dict.fromkeys(pa.CHANNELS + pa.SWAPS, 0),
+        snapshot=dict(offset=len(data)),
+    )
+    pack_occupancy(data, row, state)
+    return row
+
+
+@pytest.mark.parametrize("kind", ["target", "stop", "before_crossing"])
+@pytest.mark.parametrize("probe", ["X17", "X20", "supported", "zero-rate"])
+def test_unidentified_hop_gate(
+    tmp_path: Path,
+    cleaned: Path,
+    kind: str,
+    probe: str,
+) -> None:
+    """X17 has no landing support. X20 has an isolated mover with 12 vacancies."""
+    slab = Slab.read(cleaned / "test/slab.kmcinit")
+    m = dict(
+        read(cleaned / "test/replica_0000/manifest.json"),
+        temperature_K=623,
+        detached_removal_every=0,
+    )
+    events = Events(slab, m, 326)
+    channels = pa.process_channels(MODEL, pa.CHANNELS + pa.SWAPS)
+    src = 6 * slab.area
+    dst = partner(slab, src, "up_pp")
+    if probe == "X20":
+        src, dst = dst, src
+    pre = bytearray(slab.species)
+    pre[src] = NI
+    if probe in ("supported", "zero-rate"):
+        pre[src + 1] = NI
+    post = pre.copy()
+    post[src], post[dst] = 0, NI
+    if probe == "X17":
+        assert not any(post[j] for j in slab.adjacency[dst])
+    elif probe == "X20":
+        assert sum(not pre[j] for j in slab.adjacency[src]) == 12
+    elif probe == "zero-rate":
+        for proc in events.eligible(pre, dst):
+            events.rates[proc] = 0.0
+    data = bytearray()
+    # This checkpoint is separated from zero by unsampled steps. Only
+    # the following step is under test, as on the sparse full-size run.
+    zero = snapshot_row(slab, data, bytearray(slab.species), 0, "zero")
+    prior = snapshot_row(slab, data, pre, 10, "target")
+    prior["channels"]["hop_cr_ni"] = 10
+    row = snapshot_row(slab, data, post, 11, kind)
+    row["channels"]["hop_cr_ni"] = 11
+    row["layers"][src // slab.area][10] -= 1
+    row["layers"][dst // slab.area][10] += 1
+    if kind == "before_crossing":
+        # This identity belongs to step 12, not the hop into step 11.
+        row["site"], row["proc"] = next(
+            (s, p)
+            for s in range(125, 150)
+            for p in events.eligible(post, s)
+            if channels[p] == "dissolution_cr"
+        )
+    (tmp_path / "snapshots.bin").write_bytes(data)
+
+    def check() -> None:
+        pa.check_snapshots(tmp_path, slab, m, [zero, prior, row], channels, events, {})
+
+    if probe == "supported":
+        check()
+    else:
+        with pytest.raises(ValueError, match="no eligible hop_cr_ni"):
+            check()
+
+
+def test_cleanup_hides_landing_and_requires_exact_ledger(cleaned: Path) -> None:
+    slab = Slab.read(cleaned / "test/slab.kmcinit")
+    m = dict(read(cleaned / "test/replica_0000/manifest.json"), temperature_K=623)
+    events = Events(slab, m, 326)
+    channels = pa.process_channels(MODEL, pa.CHANNELS + pa.SWAPS)
+    post = bytearray(slab.species)
+    pre = post.copy()
+    # A detached pair above the empty sixth plane can hop laterally.
+    # Cleanup at step 4 removes both the landing Ni and its support.
+    src = 7 * slab.area
+    dst = partner(slab, src, "py")
+    support = next(
+        j for j in slab.adjacency[src] if j in slab.adjacency[dst] and j // slab.area == 8
+    )
+    pre[src] = pre[support] = NI
+    data = bytearray()
+    a = snapshot_row(slab, data, pre, 3, "target")
+    b = snapshot_row(slab, data, post, 4, "stop")
+    b["channels"]["hop_cr_ni"] = 1
+    b["layers"][7][8] = b["layers"][8][8] = 1
+    pa.infer_action(pre, post, a, b, channels, events, 4)
+    # An upward hop is also possible. A downward landing in plane 6
+    # connects to the live slab and cannot be removed by this pass.
+    b["layers"][7][8] = 0
+    b["layers"][6][8] = 1
+    b["layers"][7][10] -= 1
+    b["layers"][6][10] += 1
+    with pytest.raises(ValueError, match="no eligible"):
+        pa.infer_action(pre, post, a, b, channels, events, 4)
+
+
+@pytest.mark.parametrize("probe", ["X21", "X23", "X24"])
+def test_impossible_sparse_chemistry(
+    tmp_path: Path, cleaned: Path, binary: Path, probe: str
+) -> None:
+    """Recompute every affected digest and plane field on the dust probe."""
+    path = setup_run(tmp_path, cleaned / "test/slab.kmcinit", binary, xyz=0, log=0)
+    change_ini(path, "sample_every=1", "sample_every=50000")
+    change_ini(path, "max_steps=50", "max_steps=150")
+    if probe != "X21":
+        change_ini(path, "prefactor_Hz=0.1", "prefactor_Hz=5")
+    if probe == "X23":
+        change_ini(path, "frozen_base=1", "frozen_base=1\ndetached_removal_every=4")
+    plan = read(path)
+    plan["cr_pct"] = [90]
+    plan["runs"][0]["cr_pct"] = 90
+    path.write_text(json.dumps(plan))
+    assert pa.execute(path, "test") == pa.execute(path)
+    rep = tmp_path / "test/replica_0000"
+    slab = Slab.read(rep.parent / "slab.kmcinit")
+    rows = read_rows(rep)
+    target, stop = rows[-2:]
+    assert target["target_s"] == 2 and target["step"] + 1 == stop["step"]
+    file = rep / "snapshots.bin"
+    data = bytearray(file.read_bytes())
+    with io.BytesIO(data) as stream:
+        states = [pa.unpack(stream, r["snapshot"], 225) for r in rows]
+    prior, held, state = states[-3:]
+    if probe == "X21":
+        row = stop
+        site = next(
+            i for i in range(75, 100) if state[i] == CR and all(state[j] for j in slab.adjacency[i])
+        )
+        restored = next(i for i in range(125, 150) if held[i] and not state[i])
+        assert sum(bool(held[j]) for j in slab.adjacency[site]) == 12
+        state[restored], state[site] = CR, 0
+        row["layers"][3][7] += 1
+        row["layers"][5][7] -= 1
+    else:
+        row = target
+        assert row["dissolved_cr"] == 92
+        site = next(
+            i
+            for i in range(50, 150)
+            if prior[i] == CR
+            and not state[i]
+            and not any(state[j] for j in slab.adjacency[i])
+            and target["layers"][i // 25][7] > rows[-3]["layers"][i // 25][7]
+        )
+        state[site] = CR
+        row["layers"][site // 25][7] -= 1
+        row["dissolved_cr"] -= 1
+        row["channels"]["dissolution_cr"] -= 1
+        row["channels"]["hop_cr_ni"] += 1
+    pack_occupancy(data, row, state)
+    file.write_bytes(data)
+    for layer, topo, initial in zip(
+        row["layers"], strict.topology(slab, state), rows[0]["layers"], strict=True
+    ):
+        layer[:6] = topo
+        for s in (0, 1):
+            layer[10 + s] = layer[s] + layer[6 + s] + layer[8 + s] - initial[s]
+    row["depth"] = strict.depth(
+        slab, strict.inventory(slab, slab.species), strict.inventory(slab, state)
+    )
+    facts = strict.structure(row["layers"], slab.alloy)
+    row["breakup"] = int(10 * facts["floating_ni"] > facts["ni_above"])
+    row["bottom_access"] = int(facts["bottom_access"])
+    reseal(rep, rows)
+    error = "disconnected metal after cleanup" if probe == "X23" else "no eligible dissolution_cr"
+    with pytest.raises(ValueError, match=error):
+        pa.execute(path)
+
+
+@pytest.mark.parametrize("index", [11, 10])
+def test_signed_exchange_flux(index: int) -> None:
+    """X22 has 44 Cr-up and 29 Ni-up swaps, with no Cr hops."""
+
+    def row(step: int) -> Record:
+        return dict(
+            kind="native",
+            step=step,
+            layers=[[0] * 12 for _ in range(4)],
+            channels=dict.fromkeys(pa.CHANNELS + pa.SWAPS, 0),
+        )
+
+    a, b = row(290888), row(300000)
+    # Channel counters from the two audited checkpoints. Mirror the hop
+    # counts in the Ni case to exercise the other sign of the exchange.
+    ni, cr = ("hop_cr_ni", "hop_cr_cr") if index == 11 else ("hop_cr_cr", "hop_cr_ni")
+    a["channels"].update(
+        dissolution_cr=9144, surface_exchange_cr_up=20279, surface_exchange_ni_up=13459
+    )
+    b["channels"].update(
+        dissolution_cr=9153, surface_exchange_cr_up=20323, surface_exchange_ni_up=13488
+    )
+    a["channels"][ni], b["channels"][ni] = 237902, 246932
+    a["channels"][cr] = b["channels"][cr] = 10104
+    b["layers"][2][10:] = [15, -15]
+    b["layers"][3][10:] = [-15, 15]
+    a["layers"][2][7] = b["layers"][2][7] = 19
+    a["layers"][3][7], b["layers"][3][7] = 179, 180
+    pa.check_interval(a, b, 0)
+    if index == 11:
+        # Move one new dissolution down one plane without changing occupancy.
+        b["layers"][3][7] -= 1
+        b["layers"][2][7] += 1
+    b["layers"][2][index] += 1
+    b["layers"][3][index] -= 1
+    with pytest.raises(ValueError, match="signed layer transfer"):
+        pa.check_interval(a, b, 0)
+
+
+@pytest.fixture(scope="module")
+def rounded(tmp_path_factory: pytest.TempPathFactory, pilot: Path, binary: Path) -> Path:
+    root = tmp_path_factory.mktemp("rounded")
+    path = setup_run(root, pilot, binary)
+    change_ini(path, "prefactor_Hz=0.1", "prefactor_Hz=0.04421831641400039")
+    assert pa.execute(path, "test") == pa.execute(path)
+    return root
+
+
+def test_strict_rounded_clock(rounded: Path) -> None:
+    rep = rounded / "test/replica_0000"
+    event = next(row for row in read_rows(rep) if row["kind"] == "native")
+    assert event["time_s"] < 2 and f"{event['time_s']:.9e}" == "2.000000000e+00"
+    result = strict_cli(rep)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["provenance"] == "manifest-bound"
+
+
+@pytest.mark.parametrize(
+    ("case", "error"),
+    [
+        ("stale", "stale clock trace"),
+        ("mismatch", "XYZ clock differs"),
+        ("early", "earlier eligible stop"),
+        ("duplicate", "native clock schedule"),
+        ("historical", "ambiguous rounded stop time"),
+    ],
+)
+def test_strict_clock_evidence(rounded: Path, tmp_path: Path, case: str, error: str) -> None:
+    rep = shutil.copytree(rounded, tmp_path / "copy") / "test/replica_0000"
+    rows = read_rows(rep)
+    if case == "historical":
+        (rep / "manifest.json").rename(rep / "detached.json")
+    elif case == "stale":
+        with (rep / "parting.jsonl").open("a") as fp:
+            fp.write("\n")
+    else:
+        if case == "duplicate":
+            i = next(i for i, r in enumerate(rows) if r["kind"] == "native")
+            rows.insert(i, rows[i])
+        else:
+            for row in rows:
+                if row["step"] == 1:
+                    row["time_s"] = 2.0 if case == "early" else 1.9
+        reseal(rep, rows)
+    result = strict_cli(rep)
+    assert result.returncode and error in result.stderr
+
+
+def test_historical_provable_early_stop(sample: Path) -> None:
+    (sample / "manifest.json").rename(sample / "detached.json")
+    ini = sample.parent / "input.ini"
+    ini.write_text(ini.read_text().replace("max_time_s=2", "max_time_s=0.01"))
+    result = strict_cli(sample)
+    assert result.returncode and "earlier eligible stop" in result.stderr
+
+
+@pytest.mark.parametrize("top", [NI, CR])
+def test_inferred_exchange_requires_exposure_and_mobile_partner(cleaned: Path, top: int) -> None:
+    slab = Slab.read(cleaned / "test/slab.kmcinit")
+    m = dict(read(cleaned / "test/replica_0000/manifest.json"), temperature_K=623)
+    channels = pa.process_channels(MODEL, pa.CHANNELS + pa.SWAPS)
+    site = 2 * slab.area
+    below = partner(slab, site, "down_pp")
+    channel = "surface_exchange_cr_up" if top == NI else "surface_exchange_ni_up"
+    pre = bytearray(slab.species)
+    pre[site] = top
+    pre[below] = CR if top == NI else NI
+    data = bytearray()
+
+    def check(base: str) -> None:
+        events = Events(slab, dict(m, base=base), 326)
+        post = pre.copy()
+        post[site], post[below] = pre[below], pre[site]
+        a = snapshot_row(slab, data, pre, 0, "zero")
+        b = snapshot_row(slab, data, post, 1, "target")
+        b["channels"][channel] = 1
+        b["layers"][1][10:] = [1, -1] if top == NI else [-1, 1]
+        b["layers"][2][10:] = [-1, 1] if top == NI else [1, -1]
+        pa.infer_action(pre, post, a, b, channels, events, 0)
+
+    with pytest.raises(ValueError, match="no eligible"):
+        check("legacy")
+    pre[site + 1] = 0
+    check("legacy")
+    with pytest.raises(ValueError, match="no eligible"):
+        check("frozen")
+
+
+def test_cleanup_requires_live_anchor() -> None:
+    layers = [[0, 0, 25, 0, 0, 0], [1, 0, 24, 0, 0, 0]]
+    row = dict(layers=layers, step=4)
+    pa.check_cleanup(row, 4)
+    layers[0] = [1, 0, 24, 0, 1, 0]
+    pa.check_cleanup(row, 3)
+    with pytest.raises(ValueError, match="disconnected metal"):
+        pa.check_cleanup(row, 4)

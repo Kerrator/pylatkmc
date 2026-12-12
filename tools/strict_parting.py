@@ -11,10 +11,33 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
-    from .parting_protocol import Record, check_summary, matches, parse_ini, read, real, sha, single
+    from .parting_protocol import (
+        Record,
+        check_summary,
+        count,
+        decode,
+        matches,
+        number,
+        parse_ini,
+        read,
+        real,
+        sha,
+        single,
+    )
     from .slab_substrate_patch import CR, NI, VAC, Slab, require
 else:
-    from parting_protocol import check_summary, matches, parse_ini, read, real, sha, single
+    from parting_protocol import (
+        check_summary,
+        count,
+        decode,
+        matches,
+        number,
+        parse_ini,
+        read,
+        real,
+        sha,
+        single,
+    )
     from slab_substrate_patch import CR, NI, VAC, Slab, require
 
 SPECIES = {"Ni": NI, "Cr": CR, "X": VAC, "Vacant": VAC}
@@ -22,6 +45,45 @@ HEADER = re.compile(
     r'Lattice="([^"]+)" Properties=species:S:1:pos:R:3:id:I:1 '
     r"time=(\S+) step=(\d+) Temperature=(\S+)\n"
 )
+
+
+def native_clocks(path: Path, pin: Record, steps: Sequence[int]) -> list[float]:
+    """Extract complete, ordered native clocks only from the manifest-bound trace."""
+    single(path)
+    require(matches(pin, dict(bytes=path.stat().st_size, sha256=sha(path))), "stale clock trace")
+    clocks: list[float] = []
+    last = -1
+    previous = -1.0
+    stopped = False
+    with path.open() as fp:
+        for line in fp:
+            require(line.endswith("\n") and not stopped, "truncated or trailing clock trace")
+            row = decode(line)
+            step, t, kind = row["step"], row["time_s"], row["kind"]
+            require(
+                count(step)
+                and last <= step <= steps[-1]
+                and number(t)
+                and t >= previous
+                and (step != last or t == previous),
+                "inconsistent trace clock",
+            )
+            if last == -1:
+                require(kind == "zero" and step == t == 0, "missing initial trace clock")
+            if kind in ("zero", "native"):
+                require(
+                    len(clocks) < len(steps)
+                    and step == steps[len(clocks)]
+                    and (kind == "zero") == (step == 0),
+                    "wrong native clock schedule",
+                )
+                clocks.append(t)
+            if kind == "stop":
+                require(step == steps[-1], "wrong terminal trace clock")
+                stopped = True
+            last, previous = step, t
+    require(stopped and len(clocks) == len(steps), "incomplete clock trace")
+    return clocks
 
 
 def frames(
@@ -34,6 +96,7 @@ def frames(
     summary: Record | None = None,
     limit: float = 0,
     frozen: bool = False,
+    clocks: Sequence[float] | None = None,
 ) -> Iterator[tuple[int, float, bytearray]]:
     """IDs are one-based sites. Only graph edges cross the periodic seams."""
     n = len(slab.positions)
@@ -86,8 +149,22 @@ def frames(
                 require(
                     state[: 2 * slab.area] == slab.species[: 2 * slab.area], "frozen base changed"
                 )
-            if limit and step < steps[-1]:
-                require(t < float(f"{limit:.9e}"), "earlier eligible stop")
+            if clocks is not None:
+                exact = clocks[frame]
+                require(t == float(f"{exact:.9e}"), "XYZ clock differs from trace")
+                if limit:
+                    if step < steps[-1]:
+                        require(exact < limit, "earlier eligible stop")
+                    else:
+                        require(exact >= limit, "trace stopped before time limit")
+            elif limit and step < steps[-1]:
+                # The writer rounds to ten significant digits. A printed
+                # tie is inconclusive if the last double below the limit
+                # would print identically. Never guess which side it was on.
+                rounded = float(f"{limit:.9e}")
+                if t == rounded and t == float(f"{math.nextafter(limit, 0.0):.9e}"):
+                    raise ValueError("ambiguous rounded stop time without a pinned clock trace")
+                require(t < rounded, "earlier eligible stop")
             current = [state.count(s) for s in (NI, CR)]
             if frame:
                 gap = step - last_step
@@ -262,6 +339,7 @@ def score(
     summary: Record | None = None,
     limit: float = 0,
     frozen: bool = False,
+    clocks: Sequence[float] | None = None,
 ) -> Record:
     require(steps and steps[0] == 0 and steps[-1] > 0, "need step zero and a final frame")
     initial = inventory(slab, slab.species)
@@ -278,6 +356,7 @@ def score(
             summary=summary,
             limit=limit,
             frozen=frozen,
+            clocks=clocks,
         )
     ):
         d = depth(slab, initial, inventory(slab, state))
@@ -338,20 +417,26 @@ def main() -> None:
     check_summary(summary, slab, ini)
     stop = summary["n_steps"]
     require(stride > 0 and stop % stride == 0, "incomplete coverage")
+    steps = range(0, stop + 1, stride)
+    clocks = None
+    if pinned:
+        m = read(manifest)
+        require("parting.jsonl" in m["files"], "missing clock trace pin")
+        clocks = native_clocks(rep / "parting.jsonl", m["files"]["parting.jsonl"], steps)
     result = score(
         rep / "trajkmc.xyz",
         slab,
-        range(0, stop + 1, stride),
+        steps,
         ini["physics"].get("temperature_K", 500),
         args.rule,
         cleanup=ini["physics"].get("detached_removal_every", 0),
         summary=summary,
         frozen=bool(ini["physics"].get("frozen_base")),
         limit=ini["run"].get("max_time_s", 0),
+        clocks=clocks,
     )
     result["provenance"] = "manifest-bound" if pinned else "unpinned-historical"
     if pinned:
-        m = read(manifest)
         require(
             matches(m["write_xyz"], 1)
             and matches(m["rank"], 0)

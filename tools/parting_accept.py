@@ -307,6 +307,15 @@ def check_layers(row: Record, slab: Slab, initial: list[list[int]], frozen: bool
     )
 
 
+def check_cleanup(row: Record, cadence: int) -> None:
+    # detach.c skips the pass only when no occupied bottom seed survives.
+    layers = row["layers"]
+    if cadence and row["step"] and row["step"] % cadence == 0 and sum(layers[0][:2]):
+        require(
+            all(layer[:2] == layer[4:6] for layer in layers), "disconnected metal after cleanup"
+        )
+
+
 def check_interval(prev: Record, row: Record, cadence: int) -> None:
     delta = {k: v - prev["channels"][k] for k, v in row["channels"].items()}
     swaps = sum(delta.get(name, 0) for name in SWAPS)
@@ -322,12 +331,18 @@ def check_interval(prev: Record, row: Record, cadence: int) -> None:
         flux += sum(b[10:]) - sum(a[10:])
         vacancy_moves += abs(flux)
     require(vacancy_moves <= delta["hop_cr_ni"] + delta["hop_cr_cr"], "impossible vacancy transfer")
-    for idx, hop in ((10, "hop_cr_ni"), (11, "hop_cr_cr")):
-        flux = moves = 0
-        for a, b in pairs:
-            flux += b[idx] - a[idx]
+    # Each exchange moves Cr one plane and Ni one plane in the opposite
+    # direction. The remaining signed displacement must come from hops.
+    cr_up = delta.get("surface_exchange_cr_up", 0) - delta.get("surface_exchange_ni_up", 0)
+    for idx, hop, exchange in ((10, "hop_cr_ni", -cr_up), (11, "hop_cr_cr", cr_up)):
+        flux = moves = moment = 0
+        for z, (a, b) in enumerate(pairs):
+            transfer = b[idx] - a[idx]
+            flux += transfer
             moves += abs(flux)
+            moment += z * transfer
         require(flux == 0 and moves <= delta[hop] + swaps, "impossible layer transfer")
+        require(abs(moment - exchange) <= delta[hop], "impossible signed layer transfer")
     if row["kind"] in ("cleanup_hit", "cleanup_restored"):
         removed = row["cleanup_cr"]
         require(
@@ -441,6 +456,7 @@ def observations(
             event = row["proc"], row["site"]
             require(events.setdefault(event_step, event) == event, "mismatched event identity")
         check_layers(row, slab, initial, manifest["base"] == "frozen")
+        check_cleanup(row, manifest["detached_removal_every"])
         if not rows:
             require(kind == "zero" and t == step == 0 and row["layers"] == initial, "bad zero")
         else:
@@ -600,25 +616,21 @@ def check_stop(rows: list[Record], m: Record) -> None:
             )
 
 
-def check_action(
+def replay_action(
     slab: Slab,
     previous: bytearray,
-    state: bytearray,
-    prior: Record | None,
-    row: Record,
+    site: int,
     channel: str,
     direction: str | None,
-    manifest: Record,
-) -> None:
-    """Independently apply the generated event, then any scheduled cleanup."""
-    site = row["site"]
-    expected = bytearray(previous)
-    dissolved = [0] * slab.layers
-    removed = [[0, 0] for _ in range(slab.layers)]
+    cleanup: bool,
+) -> tuple[bytearray, list[list[int]]]:
+    """Apply one eligible action and return the six ledger increments per plane."""
+    expected = previous.copy()
+    delta = [[0] * 6 for _ in range(slab.layers)]
     if channel == "dissolution_cr":
-        require(previous[site] == CR and state[site] == VAC, "wrong Cr dissolution site")
+        require(previous[site] == CR, "wrong Cr dissolution site")
         expected[site] = VAC
-        dissolved[site // slab.area] += 1
+        delta[site // slab.area][1] = 1
     else:
         if direction is None:
             raise ValueError("missing generated direction")
@@ -631,29 +643,101 @@ def check_action(
         }[channel]
         require((previous[site], previous[other]) == pair, "wrong event endpoints")
         expected[site], expected[other] = pair[::-1]
-    if manifest["base"] == "frozen":
-        require(expected[: 2 * slab.area] == slab.species[: 2 * slab.area], "write to frozen site")
-    cadence = manifest["detached_removal_every"]
-    if cadence and row["step"] % cadence == 0:
+        for src, dst in ((site, other), (other, site)):
+            if previous[src] != VAC:
+                column = 4 + int(previous[src] == CR)
+                delta[src // slab.area][column] -= 1
+                delta[dst // slab.area][column] += 1
+    if cleanup:
         solid = strict.connected(slab, expected, 0, False)
         if solid:
             for i, sp in enumerate(expected):
                 if sp and i not in solid:
-                    removed[i // slab.area][int(sp == CR)] += 1
+                    delta[i // slab.area][2 + int(sp == CR)] += 1
                     expected[i] = VAC
-    require(state == expected, "wrong XYZ event or cleanup")
+    return expected, delta
+
+
+def ledger_change(prior: Record, row: Record) -> list[list[int]]:
+    return [
+        [b[j] - a[j] for j in range(6, 12)]
+        for a, b in zip(prior["layers"], row["layers"], strict=True)
+    ]
+
+
+def check_action(
+    slab: Slab,
+    previous: bytearray,
+    state: bytearray,
+    prior: Record | None,
+    row: Record,
+    channel: str,
+    direction: str | None,
+    manifest: Record,
+) -> list[list[int]]:
+    """Check an identified event after its process and frozen gates passed."""
+    cadence = manifest["detached_removal_every"]
+    expected, delta = replay_action(
+        slab,
+        previous,
+        row["site"],
+        channel,
+        direction,
+        bool(cadence and row["step"] % cadence == 0),
+    )
+    if channel == "dissolution_cr":
+        require(state[row["site"]] == VAC, "wrong Cr dissolution site")
+    require(state == expected, "wrong event or cleanup")
     if prior is not None:
-        require(
-            all(
-                a[7] + d == b[7] and a[8] + r[0] == b[8] and a[9] + r[1] == b[9]
-                for a, b, d, r in zip(
-                    prior["layers"], row["layers"], dissolved, removed, strict=True
-                )
-            ),
-            "wrong per-layer loss",
-        )
+        require(row["channels"][channel] == prior["channels"][channel] + 1, "wrong action channel")
+        require(ledger_change(prior, row) == delta, "wrong per-layer action ledger")
     if row["kind"] == "cleanup_hit":
-        require(row["cleanup_cr"] == [r[1] for r in removed], "wrong cleanup transition counts")
+        require(row["cleanup_cr"] == [d[3] for d in delta], "wrong cleanup transition counts")
+    return delta
+
+
+def infer_action(
+    previous: bytearray,
+    state: bytearray,
+    prior: Record,
+    row: Record,
+    channels: list[str],
+    events: Events,
+    cadence: int,
+) -> None:
+    """Find a witness for the incoming event when only its channel is recorded."""
+    changed = [k for k, v in row["channels"].items() if v != prior["channels"][k]]
+    require(len(changed) == 1, "ambiguous one-step channel")
+    channel = changed[0]
+    require(row["channels"][channel] == prior["channels"][channel] + 1, "wrong channel increment")
+    slab = events.slab
+    ledger = ledger_change(prior, row)
+    cleanup = bool(cadence and row["step"] % cadence == 0)
+    # A hop always vacates the mover. Its landing site may have been
+    # emptied again by cleanup. Dissolution and swap anchors always change.
+    changed_sites = {i for i, (a, b) in enumerate(zip(previous, state, strict=True)) if a != b}
+    if channel in ("hop_cr_ni", "hop_cr_cr"):
+        species = NI if channel == "hop_cr_ni" else CR
+        anchors = {
+            j
+            for i in changed_sites
+            if previous[i] == species and state[i] == VAC
+            for j in slab.adjacency[i]
+            if previous[j] == VAC and (cleanup or state[j] == species)
+        }
+    else:
+        anchors = changed_sites
+    for site in anchors:
+        for proc in events.eligible(previous, site):
+            if channels[proc] != channel or not events.rates[proc] > 0:
+                continue
+            direction = events.directions[proc]
+            if direction and partner(slab, site, direction) not in changed_sites:
+                continue
+            expected, delta = replay_action(slab, previous, site, channel, direction, cleanup)
+            if state == expected and ledger == delta:
+                return
+    raise ValueError(f"no eligible {channel} action for step {row['step']}")
 
 
 def check_elapsed(dt: float, prior: Record, row: Record) -> None:
@@ -698,9 +782,7 @@ def check_attack(slab: Slab, state: bytearray, row: Record) -> None:
     )
 
 
-def snapshot_interval(
-    slab: Slab, previous: bytearray, state: bytearray, prior: Record, row: Record
-) -> None:
+def snapshot_interval(previous: bytearray, state: bytearray, prior: Record, row: Record) -> None:
     gap = row["step"] - prior["step"]
     if not gap:
         require(previous == state, "different snapshots at same step")
@@ -716,8 +798,27 @@ def snapshot_interval(
     for species, hop in ((NI, "hop_cr_ni"), (CR, "hop_cr_cr")):
         arrivals = sum(a != species and b == species for a, b in zip(previous, state, strict=True))
         require(arrivals <= delta[hop] + swaps, "snapshot exceeds species moves")
-    if gap == 1 and ("proc" not in row or row["kind"].startswith("before_")):
-        strict.motion(slab, previous, state, 1, bool(removed))
+
+
+def cleanup_pre_event(
+    events: Events, pre: bytearray, prior: Record, row: Record, channel: str, delta: list[list[int]]
+) -> Record:
+    """Undo the known action ledger for an auxiliary cleanup-hit pre-snapshot."""
+    layers = strict.topology(events.slab, pre)
+    for a, b, d, layer in zip(prior["layers"], row["layers"], delta, layers, strict=True):
+        layer.extend(b[6 + i] - v for i, v in enumerate(d))
+        require(all(layer[j] >= a[j] for j in range(6, 10)), "wrong pre-cleanup losses")
+    counters = row["channels"].copy()
+    counters[channel] -= 1
+    require(counters[channel] >= prior["channels"][channel], "wrong pre-cleanup channels")
+    return dict(
+        kind="before_cleanup",
+        step=row["step"] - 1,
+        time_s=row["before_time_s"],
+        channels=counters,
+        layers=layers,
+        dissolved_cr=counters["dissolution_cr"],
+    )
 
 
 def check_snapshots(
@@ -731,6 +832,14 @@ def check_snapshots(
 ) -> None:
     previous = bytearray(slab.species)
     prior = rows[0]
+    cadence = manifest["detached_removal_every"]
+    # An identity on a before_* row belongs to the following event. Repeated
+    # records of that event were already required to agree in observations().
+    incoming = {
+        r["step"] + int(r["kind"].startswith("before_")): (r["proc"], r["site"])
+        for r in rows
+        if "proc" in r
+    }
     with (rep / "snapshots.bin").open("rb") as fp:
         for row in rows:
             step = row["step"]
@@ -739,7 +848,23 @@ def check_snapshots(
                 strict.topology(slab, state) == [layer[:6] for layer in row["layers"]],
                 "snapshot topology or inventory mismatch",
             )
-            snapshot_interval(slab, previous, state, prior, row)
+            snapshot_interval(previous, state, prior, row)
+            if step == prior["step"] + 1:
+                if step in incoming:
+                    proc, site = incoming[step]
+                    events.check(previous, proc, site, totals.get(step))
+                    check_action(
+                        slab,
+                        previous,
+                        state,
+                        prior,
+                        dict(row, site=site),
+                        channels[proc],
+                        events.directions[proc],
+                        manifest,
+                    )
+                else:
+                    infer_action(previous, state, prior, row, channels, events, cadence)
             if row["kind"] == "before_bottom":
                 check_attack(slab, state, row)
             if row["kind"].startswith("before_"):
@@ -767,21 +892,25 @@ def check_snapshots(
                             "bad cleanup pre-state",
                         )
                     else:
-                        strict.motion(slab, previous, pre, step - prior["step"] - 1, True)
-                    check_action(
-                        slab,
-                        pre,
-                        state,
-                        None,
-                        row,
-                        channels[proc],
-                        events.directions[proc],
-                        manifest,
-                    )
+                        delta = check_action(
+                            slab,
+                            pre,
+                            state,
+                            None,
+                            row,
+                            channels[proc],
+                            events.directions[proc],
+                            manifest,
+                        )
+                        before = cleanup_pre_event(events, pre, prior, row, channels[proc], delta)
+                        check_cleanup(before, cadence)
+                        check_interval(prior, before, cadence)
+                        snapshot_interval(previous, pre, prior, before)
+                        if before["step"] == prior["step"] + 1:
+                            infer_action(previous, pre, prior, before, channels, events, cadence)
                 elif step > prior["step"] + 1:
                     # Without a removal pass the final event is reversible,
                     # even though the intervening trajectory was not recorded.
-                    cadence = manifest["detached_removal_every"]
                     if not cadence or step % cadence:
                         site = row["site"]
                         direction = events.directions[proc]
@@ -795,18 +924,6 @@ def check_snapshots(
                         check_action(
                             slab, pre, state, None, row, channels[proc], direction, manifest
                         )
-                if step == prior["step"] + 1:
-                    events.check(previous, proc, row["site"], totals.get(step))
-                    check_action(
-                        slab,
-                        previous,
-                        state,
-                        prior,
-                        row,
-                        channels[proc],
-                        events.directions[proc],
-                        manifest,
-                    )
             previous, prior = state, row
         require(not fp.read(1), "extra snapshot data")
 
