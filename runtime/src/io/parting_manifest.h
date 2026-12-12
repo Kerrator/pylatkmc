@@ -6,7 +6,8 @@
 typedef struct {
     char binary[65], slab[65], input[65];
     long long nx, ny, nz, atoms, seed;
-    int ni, cr, ready;
+    int ni, cr, ready, vacancy_capacity;
+    double prefactor;
 } PartingIdentity;
 int parting_identify(PartingIdentity *, const InputConfig *, const Lattice *, const State *);
 int parting_manifest(const PartingIdentity *, const InputConfig *, const char *dir,

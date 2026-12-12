@@ -14,6 +14,8 @@
 #include "events_base.h"
 #include "json_mini.h"
 #include "kmcfmt.h"
+#include "kmc.h"
+#include "proclist.h"
 
 static int digest(const char *path, char hex[65], uint64_t *size)
 {
@@ -75,6 +77,16 @@ int parting_identify(PartingIdentity *id, const InputConfig *cfg,
         id->ni += st->species[i] == SP_NI;
         id->cr += st->species[i] == SP_CR;
     }
+    id->vacancy_capacity = st->n_vac_max;
+    /* The pilot models have a single Cr dissolution prefactor. */
+    for (int i = 0; i < pylatkmc_n_procs; ++i) {
+        const RateConst *rate = &pylatkmc_rate_table[i];
+        if (!rate->is_electrochemical) continue;
+        double hz = cfg->dissolution_prefactor_Hz > 0
+                    ? cfg->dissolution_prefactor_Hz : rate->prefactor_Hz;
+        if (id->prefactor && id->prefactor != hz) return -EINVAL;
+        id->prefactor = hz;
+    }
     id->ready = 1;
     return 0;
 }
@@ -88,7 +100,7 @@ int parting_manifest(const PartingIdentity *id, const InputConfig *cfg, const ch
     snprintf(dest, sizeof dest, "%s/manifest.json", dir);
     FILE *fp = fopen(tmp, "wx");
     if (!fp) return -EIO;
-    fprintf(fp, "{\"schema\":1,\"model\":\"%s\",\"commit\":\"%s\",\"rank\":%d,"
+    fprintf(fp, "{\"schema\":2,\"model\":\"%s\",\"commit\":\"%s\",\"rank\":%d,"
                 "\"rng\":\"xoshiro256++\",\"base_seed\":%" PRIu64 ",\"slab_seed\":%lld,"
                 "\"binary_sha256\":\"%s\",\"input_sha256\":\"%s\",\"slab_sha256\":\"%s\","
                 "\"shape\":[%lld,%lld,%lld],\"n_alloy\":%lld,\"alloy\":{\"Ni\":%d,\"Cr\":%d},"
@@ -100,6 +112,12 @@ int parting_manifest(const PartingIdentity *id, const InputConfig *cfg, const ch
             cfg->frozen_base ? "frozen" : "legacy", cfg->write_log, cfg->write_xyz,
             cfg->temperature_K, cfg->overpotential_phi_eV, cfg->sample_every,
             cfg->max_steps, cfg->max_time_s, run_rc);
+    fprintf(fp, "\"detached_removal_every\":%" PRIu64 ",\"max_dissolution_events\":%" PRIu64 ","
+                "\"vacancy_capacity\":%d,\"dissolution_prefactor_Hz\":%.17g,"
+                "\"effective_prefactor_Hz\":%.17g,\"stop_rule\":\"%s\",",
+            cfg->detached_removal_every, cfg->max_dissolution_events,
+            id->vacancy_capacity, cfg->dissolution_prefactor_Hz, id->prefactor,
+            cfg->stop_rule == KMC_STOP_SAMPLE_AFTER_MAX_TIME ? "sample_after_max_time" : "max_time");
 #ifdef PYLATKMC_INCREMENTAL
     fputs("\"incremental\":1,", fp);
 #else

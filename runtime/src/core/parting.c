@@ -11,6 +11,8 @@
 
 typedef struct {
     int ni, cr, initial_cr;
+    uint64_t cleanup_step;
+    int cleanup_cr;
     int open, attached_ni, attached_cr;
     int dissolved[SP_COUNT], removed[SP_COUNT], net[SP_COUNT];
 } Layer;
@@ -24,7 +26,7 @@ struct Parting {
     int *queue;
     uint8_t *seen;
     int area, top, threshold, blocked, next_target;
-    int proc, site, chemical, in_event, started_above, bottom, failed;
+    int proc, site, chemical, in_event, started_above, event_above, bottom, failed;
     int bottom_wet, bottom_attached;
     double next;
     uint64_t rejects;
@@ -84,11 +86,19 @@ static void checkpoint(Parting *p, const State *st, const char *kind,
             wet |= p->seen[lat->nn1_indices[j]];
     flood(p, st, 0);
 
-    fprintf(fp, "{\"kind\":\"%s\",\"step\":%" PRIu64 ",\"time_s\":%.17g,\"target_s\":",
+    fprintf(fp, "{\"schema\":2,\"kind\":\"%s\",\"step\":%" PRIu64 ",\"time_s\":%.17g,\"target_s\":",
             kind, st->step, st->time_s);
     if (target) fprintf(fp, "%.17g", target); else fputs("null", fp);
     fputs(",\"next_s\":", fp);
     if (next) fprintf(fp, "%.17g", next); else fputs("null", fp);
+    if (!strncmp(kind, "cleanup_", 8)) {
+        fputs(",\"cleanup_cr\":[", fp);
+        for (int z = 0; z < lat->n_layers; ++z) {
+            Layer *l = &p->layers[z];
+            fprintf(fp, "%s%d", z ? "," : "", l->cleanup_step == st->step ? l->cleanup_cr : 0);
+        }
+        fputc(']', fp);
+    }
     if (attack) {
         p->bottom_wet = wet;
         p->bottom_attached = p->seen[p->site];
@@ -227,8 +237,14 @@ void parting_actions(Parting *p, const State *st, const StateAction *actions, in
     for (int i = 0; i < n; ++i) {
         const StateAction *a = &actions[i];
         Layer *l = &p->layers[p->lat->layer_index[a->site]];
-        if (!event) ++l->removed[a->before];
-        else if (p->chemical) ++l->dissolved[a->before];
+        if (!event) {
+            ++l->removed[a->before];
+            if (a->before == SP_CR) {
+                if (l->cleanup_step != st->step) l->cleanup_cr = 0;
+                l->cleanup_step = st->step;
+                ++l->cleanup_cr;
+            }
+        } else if (p->chemical) ++l->dissolved[a->before];
         else {
             --l->net[a->before];
             ++l->net[a->after];
@@ -240,12 +256,17 @@ void parting_actions(Parting *p, const State *st, const StateAction *actions, in
  * chemistry. Post-step checkpoints see the completed cleanup. */
 void parting_end_event(Parting *p)
 {
+    p->event_above = !p->blocked;
     p->in_event = 0;
 }
 
 int parting_after_step(Parting *p, const State *st)
 {
-    if (p->started_above != (p->blocked == 0))
+    /* Removal can only increase depletion. A recross can be cancelled
+     * within this step, in which case its pre-event record still exists. */
+    if (p->event_above != (p->blocked == 0))
+        checkpoint(p, st, p->started_above ? "cleanup_restored" : "cleanup_hit", 0, 0, 0);
+    else if (p->started_above != p->event_above)
         checkpoint(p, st, p->blocked ? "recross" : "hit", 0, 0, 0);
     if (p->bottom) checkpoint(p, st, "bottom", 0, 0, 0);
     p->bottom = 0;
