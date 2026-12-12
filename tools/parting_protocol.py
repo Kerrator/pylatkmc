@@ -213,6 +213,61 @@ def parse_ini(path: Path, *, launching: bool = True) -> Ini:
     return ini
 
 
+def check_bracket(row: Record, final_step: int) -> None:
+    """Only targets and pre-event records can predict the next event time."""
+    kind, t, target, nxt = row["kind"], row["time_s"], row["target_s"], row["next_s"]
+    if nxt is not None:
+        require(row["step"] < final_step and number(nxt) and t <= nxt, "bad next time")
+    if kind == "target":
+        require(
+            number(target)
+            and t <= target
+            and (target < nxt if nxt is not None else t == target and row["step"] == final_step),
+            "bad target bracket",
+        )
+    elif kind.startswith("before_"):
+        require(target is None and nxt is not None, "invalid pre-event")
+    else:
+        require(target is None and nxt is None, "invalid time fields")
+
+
+def check_next_time(prev: Record, row: Record) -> None:
+    nxt = prev["next_s"]
+    if nxt is None:
+        return
+    gap = row["step"] - prev["step"]
+    if gap == 0:
+        require(row["next_s"] == nxt, "inconsistent bracket")
+    elif gap == 1:
+        require(row["time_s"] == nxt, "bad next time")
+    else:
+        require(row["time_s"] >= nxt, "next time beyond sample")
+
+
+def check_stop(rows: list[Record], run: Record) -> None:
+    """A bracket fixes the first eligible stop even between native samples."""
+    limit = run.get("max_time_s", 0)
+    if not limit:
+        return
+    last = rows[-1]
+    require(last["time_s"] >= limit, "trace stopped before time limit")
+    stride = run.get("sample_every", 1000) if run.get("stop_rule") == "sample_after_max_time" else 1
+    for row in rows:
+        if row["time_s"] >= limit:
+            due = ((row["step"] + stride - 1) // stride) * stride
+            require(last["step"] <= due, "earlier eligible stop")
+    for row in rows:
+        step, t, nxt = row["step"], row["time_s"], row["next_s"]
+        if t == limit or (t < limit and nxt is not None and nxt >= limit):
+            first = step + int(t < limit)
+            due = ((first + stride - 1) // stride) * stride
+            require(
+                last["step"] == due
+                and (due != first or last["time_s"] == (t if t == limit else nxt)),
+                "invalid stop bracket",
+            )
+
+
 def check_summary(summary: Record, slab: Slab, ini: Ini) -> None:
     """Validate the singleton status and the only supported loss channels."""
     run, physics = ini["run"], ini["physics"]

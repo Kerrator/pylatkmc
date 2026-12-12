@@ -13,6 +13,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING or __package__:
     from .parting_protocol import (
         Record,
+        check_bracket,
+        check_next_time,
+        check_stop,
         check_summary,
         count,
         decode,
@@ -27,6 +30,9 @@ if TYPE_CHECKING or __package__:
     from .slab_substrate_patch import CR, NI, VAC, Slab, require
 else:
     from parting_protocol import (
+        check_bracket,
+        check_next_time,
+        check_stop,
         check_summary,
         count,
         decode,
@@ -47,11 +53,12 @@ HEADER = re.compile(
 )
 
 
-def native_clocks(path: Path, pin: Record, steps: Sequence[int]) -> list[float]:
+def native_clocks(path: Path, pin: Record, steps: Sequence[int], run: Record) -> list[float]:
     """Extract complete, ordered native clocks only from the manifest-bound trace."""
     single(path)
     require(matches(pin, dict(bytes=path.stat().st_size, sha256=sha(path))), "stale clock trace")
     clocks: list[float] = []
+    timeline: list[Record] = []
     last = -1
     previous = -1.0
     stopped = False
@@ -70,6 +77,26 @@ def native_clocks(path: Path, pin: Record, steps: Sequence[int]) -> list[float]:
             )
             if last == -1:
                 require(kind == "zero" and step == t == 0, "missing initial trace clock")
+            check_bracket(row, steps[-1])
+            if "before_time_s" in row:
+                # A cleanup-only hit includes the otherwise unobserved
+                # state immediately before the initiating event.
+                before = row["before_time_s"]
+                require(
+                    kind == "cleanup_hit"
+                    and number(before)
+                    and last < step
+                    and previous <= before <= t
+                    and (last != step - 1 or before == previous),
+                    "bad pre-cleanup event time",
+                )
+                if last < step - 1:
+                    pre = dict(step=step - 1, time_s=before, next_s=t)
+                    check_next_time(timeline[-1], pre)
+                    timeline.append(pre)
+            if timeline:
+                check_next_time(timeline[-1], row)
+            timeline.append(dict(step=step, time_s=t, next_s=row["next_s"]))
             if kind in ("zero", "native"):
                 require(
                     len(clocks) < len(steps)
@@ -83,6 +110,7 @@ def native_clocks(path: Path, pin: Record, steps: Sequence[int]) -> list[float]:
                 stopped = True
             last, previous = step, t
     require(stopped and len(clocks) == len(steps), "incomplete clock trace")
+    check_stop(timeline, run)
     return clocks
 
 
@@ -422,7 +450,9 @@ def main() -> None:
     if pinned:
         m = read(manifest)
         require("parting.jsonl" in m["files"], "missing clock trace pin")
-        clocks = native_clocks(rep / "parting.jsonl", m["files"]["parting.jsonl"], steps)
+        clocks = native_clocks(
+            rep / "parting.jsonl", m["files"]["parting.jsonl"], steps, ini["run"]
+        )
     result = score(
         rep / "trajkmc.xyz",
         slab,
@@ -447,6 +477,7 @@ def main() -> None:
             and m["temperature_K"] == ini["physics"].get("temperature_K", 500)
             and m["max_time_s"] == ini["run"].get("max_time_s", 0)
             and matches(m["base_seed"], summary["base_seed"])
+            and m["stop_rule"] == ini["run"].get("stop_rule", "max_time")
             and matches(m["sample_every"], stride),
             "incompatible manifest",
         )

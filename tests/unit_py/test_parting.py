@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import math
 import os
 import shutil
 import struct
@@ -18,7 +19,8 @@ from tools import parting_run
 from tools import strict_parting as strict
 from tools.kmcfmt import INITCONFIG_MAGIC, write_header
 from tools.parting_events import Events, partner
-from tools.parting_protocol import Record, decode, read, sha
+from tools.parting_protocol import Record, check_stop, decode, read, sha
+from tools.parting_transport import exchange_cost
 from tools.slab_substrate_patch import CR, NI, Slab, patch
 
 from ._incremental_helpers import (
@@ -1170,11 +1172,11 @@ def test_first_permitted_sample_stop() -> None:
     m = dict(stop_rule="sample_after_max_time", sample_every=5, max_time_s=2)
     t = dict(step=5, time_s=1.9, next_s=2.1)
     stop = dict(step=10, time_s=2.5, next_s=None)
-    pa.check_stop([t, stop], m)
+    check_stop([t, stop], m)
     with pytest.raises(ValueError, match="stop bracket"):
-        pa.check_stop([t, dict(stop, step=15)], m)
+        check_stop([t, dict(stop, step=15)], m)
     with pytest.raises(ValueError, match="eligible stop|stop bracket"):
-        pa.check_stop([dict(t, time_s=2.0), stop], m)
+        check_stop([dict(t, time_s=2.0), stop], m)
 
 
 def test_input_race_no_receipt(
@@ -1490,9 +1492,12 @@ def test_strict_clock_evidence(rounded: Path, tmp_path: Path, case: str, error: 
             i = next(i for i, r in enumerate(rows) if r["kind"] == "native")
             rows.insert(i, rows[i])
         else:
+            t = 2.0 if case == "early" else 1.9
             for row in rows:
+                if row["step"] == 0 and row["next_s"] is not None:
+                    row["next_s"] = t
                 if row["step"] == 1:
-                    row["time_s"] = 2.0 if case == "early" else 1.9
+                    row["time_s"] = t
         reseal(rep, rows)
     result = strict_cli(rep)
     assert result.returncode and error in result.stderr
@@ -1546,3 +1551,148 @@ def test_cleanup_requires_live_anchor() -> None:
     pa.check_cleanup(row, 3)
     with pytest.raises(ValueError, match="disconnected metal"):
         pa.check_cleanup(row, 4)
+
+
+@pytest.mark.parametrize("species", [CR, NI], ids=["Cr-dissolution", "Ni-cleanup"])
+@pytest.mark.parametrize("case", ["Y09", "Y10"])
+def test_balanced_loss_transfers(case: str, species: int) -> None:
+    """Keep the signed moment and occupancy of the audited Cr intervals.
+
+    Mirror the same geometry for Ni with each missing atom lost to cleanup.
+    Unchanged sites cancel, so only the changed species endpoints are needed.
+    """
+    slab = Slab(dict(nx=24, ny=24, n_layers=31), b"", 0, [])
+    if case == "Y09":
+        start, up, down = 600000, 15, 19
+        departures = [1701, 1725, 7402, 7906, 8026, 8579, 8818, 8843, 8986, 9010, 9107, 9131]
+        arrivals = [9155]
+        losses = [4, 4, 11, 12, 13, 13, 13, 14, 14, 14, 15]
+        move = [(11, 2), (12, 6), (13, 28)]
+        error = "species moves .*35 > 34"
+    else:
+        start, up, down = 5250000, 8, 4
+        departures, arrivals = [9436, 9940, 9964], [9435]
+        losses = [18, 20]
+        move = [(18, 13), (20, 25)]
+        error = "exchange geometry .*14 > 12"
+
+    def record(step: int) -> Record:
+        return dict(
+            kind="native",
+            step=step,
+            layers=[[0] * 12 for _ in range(slab.layers)],
+            dissolved_cr=0,
+            channels=dict.fromkeys(pa.CHANNELS + pa.SWAPS, 0),
+        )
+
+    a, b = record(start), record(start + 50000)
+    before, after = bytearray(slab.area * slab.layers), bytearray(slab.area * slab.layers)
+    if species == CR:
+        loss, net, other = 7, 11, "hop_cr_ni"
+        b["dissolved_cr"] = b["channels"]["dissolution_cr"] = len(losses)
+    else:
+        loss, net, other = 8, 10, "hop_cr_cr"
+        up, down = down, up
+    b["channels"].update(surface_exchange_cr_up=up, surface_exchange_ni_up=down)
+    b["channels"][other] = 50000 - up - down - b["dissolved_cr"]
+    layers = b["layers"]
+    for i in departures:
+        before[i] = species
+        layers[i // slab.area][net] -= 1
+    for i in arrivals:
+        after[i] = species
+        layers[i // slab.area][net] += 1
+    for z in losses:
+        layers[z][loss] += 1
+        layers[z][net] += 1
+    cadence = 4 if species == NI else 0
+    pa.check_interval(a, b, cadence)
+    pa.snapshot_interval(slab, before, after, a, b)
+    for old, new in move:
+        for col in (loss, net):
+            layers[old][col] -= 1
+            layers[new][col] += 1
+    pa.check_interval(a, b, cadence)
+    with pytest.raises(ValueError, match=error):
+        pa.snapshot_interval(slab, before, after, a, b)
+
+
+def test_exchange_matching_wrap_and_losses() -> None:
+    # One vertical exchange wraps both periodic coordinates of a 3 x 5 slab.
+    assert exchange_cost(3, 5, [0], [29], [0, 0]) == 1
+    # The two sources tie for the arrival. Only one can satisfy the loss in place.
+    assert exchange_cost(3, 5, [0, 30], [15], [1, 0, 0]) == 1
+    assert exchange_cost(3, 5, [30, 0], [], [1, 1, 0]) == 1
+
+
+def test_strict_conflicting_next_clock(rounded: Path, tmp_path: Path) -> None:
+    """Y15 keeps the value printed in XYZ but contradicts the step-one clock."""
+    rep = shutil.copytree(rounded, tmp_path / "copy") / "test/replica_0000"
+    rows = read_rows(rep)
+    for r in rows:
+        if r["step"] == 0 and r["next_s"] is not None:
+            r["next_s"] = math.nextafter(2.0, math.inf)
+    reseal(rep, rows)
+    result = strict_cli(rep)
+    assert result.returncode and "bad next time" in result.stderr
+
+
+@pytest.mark.parametrize("rule", ["max_time", "sample_after_max_time"])
+def test_strict_stop_between_native_frames(rounded: Path, tmp_path: Path, rule: str) -> None:
+    """Y16 and C16 differ only in the stop rule. Event one is just past 2 s."""
+    rep = shutil.copytree(rounded, tmp_path / "copy") / "test/replica_0000"
+    rows = read_rows(rep)
+    t = math.nextafter(2.0, math.inf)
+    for r in rows:
+        if r["step"] == 0 and r["next_s"] is not None:
+            r["next_s"] = t
+        if r["step"] == 1:
+            r["time_s"] = t
+    rows = [
+        r for r in rows if r["target_s"] != 2 and not (r["kind"] == "native" and r["step"] == 1)
+    ]
+    rows.insert(2, dict(rows[1], target_s=2))
+    path = rep / "trajkmc.xyz"
+    xyz = path.read_text().splitlines(keepends=True)
+    start = int(xyz[0]) + 2
+    path.write_text("".join(xyz[:start] + xyz[start + int(xyz[start]) + 2 :]))
+    ini = rep.parent / "input.ini"
+    ini.write_text(ini.read_text().replace("sample_every=1", f"sample_every=2\nstop_rule={rule}"))
+    manifest = rep / "manifest.json"
+    m = dict(read(manifest), input_sha256=sha(ini), sample_every=2, stop_rule=rule)
+    manifest.write_text(json.dumps(m))
+    summary = rep / "summary.json"
+    summary.write_text(json.dumps(dict(read(summary), stop_rule=rule)))
+    reseal(rep, rows)
+    result = strict_cli(rep)
+    if rule == "max_time":
+        assert result.returncode and "earlier eligible stop" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+
+
+def test_strict_sparse_bracket_and_cleanup(tmp_path: Path) -> None:
+    """A bracket alone can time a missing event, including a cleanup pre-state."""
+    path = tmp_path / "parting.jsonl"
+    steps = [0, 2]
+    rows = [
+        dict(kind="zero", step=0, time_s=0, next_s=None, target_s=None),
+        dict(kind="target", step=0, time_s=0, next_s=2.1, target_s=2),
+        dict(kind="native", step=2, time_s=3, next_s=None, target_s=None),
+        dict(kind="stop", step=2, time_s=3, next_s=None, target_s=None),
+    ]
+
+    def clocks(rule: str) -> list[float]:
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        pin = dict(bytes=path.stat().st_size, sha256=sha(path))
+        run = dict(max_time_s=2, sample_every=2, stop_rule=rule)
+        return strict.native_clocks(path, pin, steps, run)
+
+    assert clocks("sample_after_max_time") == [0, 3]
+    with pytest.raises(ValueError, match="stop bracket"):
+        clocks("max_time")
+    rows.insert(2, dict(rows[2], kind="cleanup_hit", before_time_s=2.1))
+    assert clocks("sample_after_max_time") == [0, 3]
+    rows[2]["before_time_s"] = 2.2
+    with pytest.raises(ValueError, match="bad next time"):
+        clocks("sample_after_max_time")

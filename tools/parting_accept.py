@@ -18,6 +18,9 @@ if TYPE_CHECKING or __package__:
     from .parting_protocol import (
         Ini,
         Record,
+        check_bracket,
+        check_next_time,
+        check_stop,
         check_summary,
         count,
         decode,
@@ -31,11 +34,15 @@ if TYPE_CHECKING or __package__:
         uint,
     )
     from .parting_run import check_identity, launch, observer_build, stage, verify_inputs
+    from .parting_transport import check_transport
     from .slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 else:
     import strict_parting as strict
     from parting_events import Events, partner
     from parting_protocol import (
+        check_bracket,
+        check_next_time,
+        check_stop,
         check_summary,
         count,
         decode,
@@ -49,6 +56,7 @@ else:
         uint,
     )
     from parting_run import check_identity, launch, observer_build, stage, verify_inputs
+    from parting_transport import check_transport
     from slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -373,7 +381,7 @@ def observations(
         require(line.endswith("\n"), "truncated observation")
         row = decode(line)
         kind, step, t = row["kind"], row["step"], row["time_s"]
-        target, nxt = row["target_s"], row["next_s"]
+        target = row["target_s"]
         require(
             kind in KINDS
             and count(step)
@@ -426,24 +434,9 @@ def observations(
             and sum(channels.values()) == step,
             "bad channel ledger",
         )
+        check_bracket(row, summary["n_steps"])
         if kind == "target":
-            require(
-                number(target)
-                and t <= target
-                and (
-                    (number(nxt) and target < nxt)
-                    or (nxt is None and t == target and step == summary["n_steps"])
-                ),
-                "bad target bracket",
-            )
             targets.append(target)
-        elif kind.startswith("before_"):
-            require(
-                target is None and number(nxt) and t <= nxt,
-                "invalid pre-event",
-            )
-        else:
-            require(target is None and nxt is None, "invalid time fields")
         if kind not in ("zero", "target", "stop"):
             require(
                 count(row["site"])
@@ -490,13 +483,7 @@ def observations(
                     t == prev["time_s"] and row["layers"] == prev["layers"],
                     "inconsistent repeated state",
                 )
-            if prev["next_s"] is not None:
-                if step == prev["step"]:
-                    require(nxt == prev["next_s"], "inconsistent bracket")
-                elif step == prev["step"] + 1:
-                    require(t == prev["next_s"], "bad next time")
-                else:
-                    require(t >= prev["next_s"], "next time beyond sample")
+            check_next_time(prev, row)
         rows.append(row)
     require(targets == manifest["targets_s"], "incomplete target schedule")
     stop = rows[-1]
@@ -576,8 +563,7 @@ def observations(
             require(above != (row["kind"] == "hit"), "duplicate threshold transition")
             above = not above
         require(above == (row["depth"] >= threshold), "missing threshold transition")
-    if manifest["max_time_s"]:
-        check_stop(rows, manifest)
+    check_stop(rows, manifest)
     return rows, native
 
 
@@ -593,27 +579,6 @@ def process_channels(model: str, names: list[str]) -> list[str]:
         "bad process dictionary",
     )
     return [names[i] for i in indices]
-
-
-def check_stop(rows: list[Record], m: Record) -> None:
-    """A bracket fixes the first eligible stop even between native samples."""
-    last = rows[-1]
-    limit = m["max_time_s"]
-    stride = m["sample_every"] if m["stop_rule"] == "sample_after_max_time" else 1
-    for row in rows:
-        step, t, nxt = row["step"], row["time_s"], row["next_s"]
-        if t >= limit:
-            require(
-                last["step"] <= ((step + stride - 1) // stride) * stride, "earlier eligible stop"
-            )
-        if t == limit or (t < limit and nxt is not None and nxt >= limit):
-            first = step + int(t < limit)
-            due = ((first + stride - 1) // stride) * stride
-            require(
-                last["step"] == due
-                and (due != first or last["time_s"] == (t if t == limit else nxt)),
-                "invalid stop bracket",
-            )
 
 
 def replay_action(
@@ -782,22 +747,33 @@ def check_attack(slab: Slab, state: bytearray, row: Record) -> None:
     )
 
 
-def snapshot_interval(previous: bytearray, state: bytearray, prior: Record, row: Record) -> None:
+def snapshot_interval(
+    slab: Slab, previous: bytearray, state: bytearray, prior: Record, row: Record
+) -> None:
     gap = row["step"] - prior["step"]
     if not gap:
         require(previous == state, "different snapshots at same step")
         return
-    change = sum(a != b for a, b in zip(previous, state, strict=True))
+    changed = [i for i, (a, b) in enumerate(zip(previous, state, strict=True)) if a != b]
     removed = sum(
         b[j] - a[j] for a, b in zip(prior["layers"], row["layers"], strict=True) for j in (8, 9)
     )
     dissolutions = row["dissolved_cr"] - prior["dissolved_cr"]
-    require(change <= 2 * gap - dissolutions + removed, "snapshot exceeds action budget")
+    require(len(changed) <= 2 * gap - dissolutions + removed, "snapshot exceeds action budget")
     delta = {k: v - prior["channels"][k] for k, v in row["channels"].items()}
     swaps = sum(delta.get(k, 0) for k in SWAPS)
-    for species, hop in ((NI, "hop_cr_ni"), (CR, "hop_cr_cr")):
-        arrivals = sum(a != species and b == species for a, b in zip(previous, state, strict=True))
-        require(arrivals <= delta[hop] + swaps, "snapshot exceeds species moves")
+    ledger = ledger_change(prior, row)
+    for col, (species, hop) in enumerate(((NI, "hop_cr_ni"), (CR, "hop_cr_cr"))):
+        check_transport(
+            slab.header["nx"],
+            slab.header["ny"],
+            [i for i in changed if previous[i] == species],
+            [i for i in changed if state[i] == species],
+            [d[col] + d[2 + col] for d in ledger],
+            [d[4 + col] for d in ledger],
+            delta[hop],
+            swaps,
+        )
 
 
 def cleanup_pre_event(
@@ -848,7 +824,7 @@ def check_snapshots(
                 strict.topology(slab, state) == [layer[:6] for layer in row["layers"]],
                 "snapshot topology or inventory mismatch",
             )
-            snapshot_interval(previous, state, prior, row)
+            snapshot_interval(slab, previous, state, prior, row)
             if step == prior["step"] + 1:
                 if step in incoming:
                     proc, site = incoming[step]
@@ -905,7 +881,7 @@ def check_snapshots(
                         before = cleanup_pre_event(events, pre, prior, row, channels[proc], delta)
                         check_cleanup(before, cadence)
                         check_interval(prior, before, cadence)
-                        snapshot_interval(previous, pre, prior, before)
+                        snapshot_interval(slab, previous, pre, prior, before)
                         if before["step"] == prior["step"] + 1:
                             infer_action(previous, pre, prior, before, channels, events, cadence)
                 elif step > prior["step"] + 1:
@@ -1025,6 +1001,8 @@ def check_streams(
             if row["step"] in attacks:
                 check_attack(slab, state, attacks[row["step"]])
             if previous is not None:
+                if not manifest["snapshots"]:
+                    snapshot_interval(slab, previous, state, prior, row)
                 proc = row["proc"]
                 events.check(previous, proc, row["site"], totals.get(row["step"]))
                 check_action(
