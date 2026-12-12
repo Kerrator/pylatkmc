@@ -67,7 +67,8 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #   37720a8  pykmc.out's k_event is the selection rate, override included
 #            (kmc.c). The commits after it change only OBSERVE-only code,
 #            Python and fixtures, so the off-build is that program.
-OFF_BASE: str | None = None
+#   57cf96c  Integer process tickets and a strictly advancing event clock.
+OFF_BASE: str | None = "57cf96cd7e59ae977023433989a91db5099fb31f"
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 
 
@@ -149,6 +150,13 @@ def base_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_off_build_is_sha256_identical_to_base(off_binary: Path, base_binary: Path) -> None:
     assert _sha256(off_binary) == _sha256(base_binary)
+
+
+def test_default_build_matches_explicit_observe_off(
+    tree: Path, tmp_path: Path, off_binary: Path
+) -> None:
+    explicit = build(tree, tmp_path / "explicit_off", "-DPYLATKMC_OBSERVE=OFF")
+    assert _sha256(off_binary) == _sha256(explicit)
 
 
 def test_off_build_writes_no_provenance(off_binary: Path) -> None:

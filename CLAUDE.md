@@ -163,7 +163,7 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   axes.
 - **Observation hooks (`-DPYLATKMC_OBSERVE`, default OFF) must leave OFF builds untouched.** An
   OFF Release binary is sha256-identical to the off-build of `OFF_BASE` in
-  `tests/unit_py/test_incremental_build.py` (now `f486db1`, the last commit that changed the off
+  `tests/unit_py/test_incremental_build.py` (now `57cf96c`, the last commit that changed the off
   runtime on purpose), and passing `-DPYLATKMC_OBSERVE=OFF` builds the same binary as omitting
   it. That holds because every use is under
   `#ifdef PYLATKMC_OBSERVE`, `observe.c` is empty without it, and the channel table at the end of

@@ -991,7 +991,7 @@ def test_maximum_wait_uniform_cannot_freeze_clock(runtime: Callable[[str, int], 
         st = _CState.from_address(loop.st)
         st.step, st.time_s = 1, 2.0
         # One unit ticket consumes no words. rotl(UINT64_MAX, 23) is all ones.
-        loop.rng[:] = (0, 0, 0, 2**64 - 1)
+        loop.rng[:] = [0, 0, 0, 2**64 - 1]
         reference = type(loop.rng)(*loop.rng)
         u = rt.lib.rng_next_open(reference)
         assert u == math.nextafter(1.0, 0.0)
