@@ -69,7 +69,8 @@ def exchange_cost(
     With no hops, an exchange changes each doubled FCC(100) horizontal
     coordinate and the plane by one. With unit costs every allowed move
     has horizontal Manhattan length two and changes z by at most one.
-    The two horizontal distances have equal parity even after wrapping.
+    Each horizontal component plus the vertical displacement is also
+    at most two per move. All three distances have equal parity after wrapping.
     For an atom lost in a known plane only
     its vertical displacement is observable. Both distances obey the triangle
     bound, so joining paths at unchanged sites cannot increase this minimum.
@@ -96,8 +97,11 @@ def exchange_cost(
         for sx, sy, sz in sites:
             dx, dy = abs(x - sx), abs(y - sy)
             dx, dy = min(dx, 2 * nx - dx), min(dy, 2 * ny - dy)
-            horizontal = (dx + dy) // 2 if unit_cost else max(dx, dy)
-            row.append(max(horizontal, abs(z - sz)))
+            dz = abs(z - sz)
+            if unit_cost:
+                row.append(max(dz, (dx + dy) // 2, (max(dx, dy) + dz) // 2))
+            else:
+                row.append(max(dx, dy, dz))
         costs.append(row)
     for z, count in enumerate(losses):
         if count:

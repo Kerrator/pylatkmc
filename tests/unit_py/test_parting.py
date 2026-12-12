@@ -852,6 +852,54 @@ def packed(sparse: Path, tmp_path: Path) -> Path:
     return shutil.copytree(sparse, tmp_path / "sparse-probe") / "test/replica_0000"
 
 
+@pytest.fixture(scope="module")
+def stride_eight(tmp_path_factory: pytest.TempPathFactory, binary: Path) -> Path:
+    slab = audit_slab(tmp_path_factory.mktemp("alloy"), "dust", 90)
+    root = tmp_path_factory.mktemp("stride-eight")
+    path = setup_run(root, slab, binary, xyz=0, log=0)
+    change_ini(path, "max_steps=50", "max_steps=200000")
+    change_ini(path, "sample_every=1", "sample_every=8")
+    change_ini(path, "temperature_K=60", "temperature_K=500")
+    change_ini(path, "prefactor_Hz=0.07", "prefactor_Hz=0")
+    change_ini(path, "base_seed=20260816", "base_seed=2026121201")
+    change_ini(path, "targets_s=1e-20,2", "targets_s=0.0005,0.025,0.1,0.5,1,1.5,2")
+    plan = read(path)
+    plan["targets_s"] = [0.0005, 0.025, 0.1, 0.5, 1, 1.5, 2]
+    plan["cr_pct"] = [90]
+    plan["runs"][0].update(cr_pct=90, base_seed=2026121201)
+    path.write_text(json.dumps(plan))
+    assert pa.execute(path, "test") == pa.execute(path)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("step", "original", "claimed"),
+    [
+        (80, [3, 4], [5, 7]),
+        (80, [3, 4], [6, 6]),
+        (368, [2, 2, 2], [3, 3, 3]),
+        (32, [4, 5, 5], [5, 7, 8]),
+        (368, [2, 2, 2], [2, 2, 5]),
+        (16, [4, 5], [3, 3]),
+    ],
+    ids=["L1", "L2", "L3", "L4", "L5", "L6"],
+)
+def test_sparse_loss_budget(
+    stride_eight: Path, tmp_path: Path, step: int, original: list[int], claimed: list[int]
+) -> None:
+    assert exchange_cost(5, 5, [81], [133], [0] * 9, unit_cost=True) == 3
+    rep = shutil.copytree(stride_eight, tmp_path / "probe") / "test/replica_0000"
+    rows = read_rows(rep)
+    for row in rows:
+        if row["step"] >= step:
+            for plane, layer in enumerate(row["layers"]):
+                for column in (7, 11):
+                    layer[column] += claimed.count(plane) - original.count(plane)
+    path = reseal(rep, rows)
+    with pytest.raises(ValueError, match="impossible|exceeds species moves"):
+        pa.execute(path)
+
+
 def test_checkpoint_index(packed: Path, cleaned: Path, sample: Path) -> None:
     assert not (sample / "snapshots.bin").exists()
     assert not (packed / "trajkmc.xyz").exists() and not (packed / "pykmc.out").exists()

@@ -781,21 +781,20 @@ def snapshot_interval(
         )
 
 
-def cleanup_pre_event(
+def pre_event_record(
     events: Events, pre: bytearray, prior: Record, row: Record, channel: str, delta: list[list[int]]
 ) -> Record:
-    """Undo the known action ledger for an auxiliary cleanup-hit pre-snapshot."""
+    """Deduct the final event and any cleanup from a sparse interval."""
     layers = strict.topology(events.slab, pre)
     for a, b, d, layer in zip(prior["layers"], row["layers"], delta, layers, strict=True):
         layer.extend(b[6 + i] - v for i, v in enumerate(d))
-        require(all(layer[j] >= a[j] for j in range(6, 10)), "wrong pre-cleanup losses")
+        require(all(layer[j] >= a[j] for j in range(6, 10)), "wrong pre-event losses")
     counters = row["channels"].copy()
     counters[channel] -= 1
-    require(counters[channel] >= prior["channels"][channel], "wrong pre-cleanup channels")
+    require(counters[channel] >= prior["channels"][channel], "wrong pre-event channels")
     return dict(
-        kind="before_cleanup",
+        kind="before_event",
         step=row["step"] - 1,
-        time_s=row["before_time_s"],
         channels=counters,
         layers=layers,
         dissolved_cr=counters["dissolution_cr"],
@@ -852,6 +851,7 @@ def check_snapshots(
                 events.check(state, row["proc"], row["site"])
             elif "proc" in row:
                 proc = row["proc"]
+                pre_state = None
                 if row["kind"] == "cleanup_hit":
                     pre = unpack(fp, row["before_snapshot"], len(previous))
                     require(
@@ -864,7 +864,6 @@ def check_snapshots(
                         ),
                         "bad pre-cleanup event time",
                     )
-                    events.check(pre, proc, row["site"])
                     require(
                         strict.depth(
                             slab, strict.inventory(slab, slab.species), strict.inventory(slab, pre)
@@ -878,38 +877,34 @@ def check_snapshots(
                             "bad cleanup pre-state",
                         )
                     else:
-                        delta = check_action(
-                            slab,
-                            pre,
-                            state,
-                            None,
-                            row,
-                            channels[proc],
-                            events.directions[proc],
-                            manifest,
-                        )
-                        before = cleanup_pre_event(events, pre, prior, row, channels[proc], delta)
-                        check_cleanup(before, cadence)
-                        check_interval(prior, before, cadence)
-                        snapshot_interval(slab, previous, pre, prior, before)
-                        if before["step"] == prior["step"] + 1:
-                            infer_action(previous, pre, prior, before, channels, events, cadence)
-                elif step > prior["step"] + 1:
-                    # Without a removal pass the final event is reversible,
-                    # even though the intervening trajectory was not recorded.
-                    if not cadence or step % cadence:
-                        site = row["site"]
-                        direction = events.directions[proc]
-                        pre = state.copy()
-                        if direction:
-                            other = partner(slab, site, direction)
-                            pre[site], pre[other] = pre[other], pre[site]
-                        else:
-                            pre[site] = CR
-                        events.check(pre, proc, site)
-                        check_action(
-                            slab, pre, state, None, row, channels[proc], direction, manifest
-                        )
+                        pre_state = pre
+                elif step > prior["step"] + 1 and (not cadence or step % cadence):
+                    site = row["site"]
+                    direction = events.directions[proc]
+                    pre_state = state.copy()
+                    if direction:
+                        other = partner(slab, site, direction)
+                        pre_state[site], pre_state[other] = pre_state[other], pre_state[site]
+                    else:
+                        pre_state[site] = CR
+                if pre_state is not None:
+                    events.check(pre_state, proc, row["site"])
+                    delta = check_action(
+                        slab,
+                        pre_state,
+                        state,
+                        None,
+                        row,
+                        channels[proc],
+                        events.directions[proc],
+                        manifest,
+                    )
+                    before = pre_event_record(events, pre_state, prior, row, channels[proc], delta)
+                    check_cleanup(before, cadence)
+                    check_interval(prior, before, cadence)
+                    snapshot_interval(slab, previous, pre_state, prior, before)
+                    if before["step"] == prior["step"] + 1:
+                        infer_action(previous, pre_state, prior, before, channels, events, cadence)
             previous, prior = state, row
         require(not fp.read(1), "extra snapshot data")
 
