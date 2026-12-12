@@ -33,6 +33,9 @@ REACH_TOOL = REPO_ROOT / "tools" / "gen_reach_template.py"
 B1 = "ctrl_auag623"
 B1_PHI = 2.9073
 T_K = 623.0
+# Long B1 stress trajectories can stall after a slow dissolution followed
+# by a fast hop at 623 K. Keep the step counts and narrow the rate span.
+B1_STRESS_K = 950
 RUNTIME = REPO_ROOT / "runtime" / "src"
 DRIVER = Path(__file__).parent / "_incremental_test_driver.c"
 INTERNALS = Path(__file__).parent / "_incremental_internals.c"
@@ -342,9 +345,10 @@ class Sim:
         phi: float = B1_PHI,
         seed: int = 20260815,
         removal_every: int = 0,
+        temperature: float = T_K,
     ) -> None:
         self.lib = lib
-        self.h = lib.inc_test_open(str(slab).encode(), T_K, phi, seed, removal_every)
+        self.h = lib.inc_test_open(str(slab).encode(), temperature, phi, seed, removal_every)
         assert self.h, "inc_test_open failed"
         self.n_sites = lib.inc_test_n_sites(self.h)
         self.n_procs = lib.inc_test_n_procs()
