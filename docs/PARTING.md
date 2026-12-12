@@ -1,0 +1,175 @@
+# NiCr parting pilots
+
+Use a fresh Release build from a clean commit. The four supported pilot models
+are `nicr_sharedhop_cr_mehl001`, its `_m3x141` and `_m3x120` variants, and
+`nicr_sharedhop_cr_slope032`. Use their committed mapped proclists.
+
+```sh
+model=nicr_sharedhop_cr_mehl001
+cmake -S . -B "build/$model" -DMODEL="$model" -DCMAKE_BUILD_TYPE=Release \
+  -DPYLATKMC_OBSERVE=ON -DPYLATKMC_INCREMENTAL=ON -DPYLATKMC_REPLAY_ORDER=ON \
+  -DPYLATKMC_INCREMENTAL_ORACLE=OFF
+cmake --build "build/$model" -j4
+```
+
+The new keys require **PYLATKMC_OBSERVE=ON**. A build without this option
+warns and ignores them, including the base switch. SHA-256 uses CommonCrypto
+on macOS and OpenSSL Crypto elsewhere. Use the path of the executable when
+launching. A plain full-rebuild observer build stamps the commit at configure
+time, so configure it again after changing source. The acceptance tool requires
+the incremental replay build and checks its build manifest.
+
+## Inputs
+
+Create a builder FCC(100) slab with no initial vacancies in the metal, at
+least one vacant adatom layer, no extra vacuum spacing and a pure Ni bilayer.
+The substrate tool requires a new destination and reports the exact alloy
+counts. Only the two base planes are replaced. The original random placement
+of the alloy is preserved.
+
+```sh
+python tools/build_initial_config.py --nx 24 --ny 24 --nz 28 --n-adatom-layers 3 \
+  --n-vacancies 0 --composition Ni35_Cr65 --seed 304 -o raw.kmcinit
+python tools/slab_substrate_patch.py raw.kmcinit slab.kmcinit
+```
+
+Use a fresh run directory containing only `slab.kmcinit` and `input.ini`.
+For example, an analysis-only run uses
+
+```ini
+[run]
+max_steps = 100000000
+max_time_s = 2
+sample_every = 50000
+base_seed = 2026121201
+write_xyz = 0
+write_log = 0
+[paths]
+initconfig_path = slab.kmcinit
+output_root = .
+[physics]
+temperature_K = 623
+overpotential_phi_eV = 4.30
+max_dissolution_events = 50000
+frozen_base = 1
+[observe]
+parting = 1
+targets_s = 0.0005,0.025,0.1,0.5,1,1.5,2
+```
+
+* `physics.frozen_base` defaults to 0. With 1 the runtime probes the generated
+  action lists once on a coordinate row whose entries are the direction codes.
+  A process can enroll only if none of its writes land on z=0 or 1. Both planes
+  still contribute to coordination. This works for either hop endpoint, swaps
+  and dissolution, including the full table used by the oracle. If enabled,
+  detached removal also protects the two planes.
+* `run.write_log` and `run.write_xyz` independently default to 1. XYZ controls
+  both the native and old fixed-clock XYZ streams. Enable both switches for
+  dual output. Disabling both leaves the summaries and enabled observations.
+* `observe.parting` defaults to 0. With 1 it enables exact channel counters
+  and requires positive `sample_every`. Supply up to 256 strictly increasing
+  positive seconds in `observe.targets_s` on one line (default 2). Use the
+  older uniform `fixed_clock_count` separately. The pilot protocol requires
+  2 s in the schedule. Set the time limit to at least the last target.
+* Target records use the state in force at the specified time. A strictly
+  later draw is excluded from all target fields. At equality the completed
+  event and cleanup are included, even at terminal equality. The stop record
+  may include a later event. A step cap before a target fails. A trap retains
+  its nonzero replica status. Neither qualifies for acceptance.
+
+## Records
+
+Each replica gets a fresh directory. The runtime publishes `manifest.json`
+after closing and hashing its outputs. It includes the build, input and slab
+pins, seeds, realized alloy, shape, flags, protocol, file sizes and run status.
+`parting.jsonl` schema 1 holds one record per checkpoint. Steps count accepted
+events. Sites and planes are zero-based, while XYZ IDs are site plus one.
+`time_s` is the state clock. `target_s` is present for targets and `next_s`
+is the accepted next event time for pre-event records, null at a terminal tie.
+Channel totals use the generated process dictionary. Each row of `layers`
+is ordered from the bottom up, with the following integer columns.
+
+| Index | Quantity |
+|---|---|
+| 0, 1, 2 | Ni, Cr, empty |
+| 3 | Empty and connected to the ceiling |
+| 4, 5 | Ni, Cr connected through solid to z=0 |
+| 6, 7 | Cumulative Ni, Cr dissolved here |
+| 8, 9 | Cumulative Ni, Cr removed as detached here |
+| 10, 11 | Signed net Ni, Cr transferred here by hops and swaps |
+
+Each validated action updates its own planes. The number of undepleted planes
+within the top threshold region detects crossings in constant work per action.
+Topology runs only at zero, native samples, targets, threshold transitions,
+bottom attack checkpoints and stop. Wet void starts at the ceiling. Solid
+starts at z=0. Both use the full 1NN graph with lateral periodicity.
+`before_bottom` and `bottom` bracket Cr dissolution on z=2 until the first
+wet, attached loss. Wet means at least one bath-connected vacant neighbour
+immediately before the event. This measurement never gates the dynamics.
+`bottom_access` means the bath reaches z≤2. `breakup` means more than 10% of
+Ni above the base is detached. Their first observed times are sampled bounds.
+Fast intervening changes may be missed. `hit` and `recross` concern depletion.
+A zero initial Cr count blocks the depth test. The threshold is the ceiling
+of 46% of the alloy planes, each depleted by at least 25% from the top down.
+
+## Acceptance
+
+Place a JSON plan beside the run directories before starting any job. Use the
+same plan for every invocation. Replace the illustrative pins with independent
+SHA-256 digests and the full clean source commit. All combinations of the four
+axes must appear exactly once. Pair the same slab and kinetic seed across arms
+and base modes for each composition and slab seed.
+
+```json
+{
+  "commit": "<40 hex digits>",
+  "models": ["nicr_sharedhop_cr_mehl001"],
+  "cr_pct": [65], "bases": ["frozen"], "seeds": [304],
+  "targets_s": [0.0005,0.025,0.1,0.5,1,1.5,2],
+  "builds": {
+    "nicr_sharedhop_cr_mehl001": {
+      "binary": "<path relative to plan or absolute>",
+      "binary_sha256": "<digest>"
+    }
+  },
+  "runs": [{
+    "tag": "m0_65_304_frozen", "model": "nicr_sharedhop_cr_mehl001",
+    "cr_pct": 65, "base": "frozen", "seed": 304, "base_seed": 2026121201,
+    "slab_sha256": "<digest>", "input_sha256": "<digest>"
+  }]
+}
+```
+
+```sh
+python tools/parting_accept.py plan.json --run m0_65_304_frozen
+python tools/parting_accept.py plan.json
+```
+
+The first command launches just one singleton MPI process and requires a zero
+exit before reading results. It creates an exclusive start marker and writes
+an atomic receipt only after validation. Redirect command output outside the
+run directory. A retry needs a fresh directory. The second command rechecks
+every receipt, pin, row, clock, layer balance and requested output before
+printing run results and group summaries. Keep the build directory available.
+The validator checks every native XYZ frame with a separately constructed FCC
+graph. For small audit runs choose stride 1 to also check per-event chemistry.
+There are no escape or return processes in these builds. Both counts are zero.
+
+At 2 s read bottom-plane loss, the first wet attached attack, global dissolved
+Cr divided by initial Cr, the legacy native-sample verdict, and retained
+structure separately. A missing native sample yields a null verdict. A null
+first time means no such observation through the horizon. The attached counts
+exclude the base. The number of planes containing open void and attached solid
+does not establish a persistent network. Step90 is a separate stop metric,
+null for zero eventual loss or if no native sample attained it.
+
+For a complete historical native trajectory use
+`python tools/strict_parting.py RUN --n-alloy 26 --rule legacy`.
+Use `legacy-resolved` to also require the original resolution flag for
+`passes`. The scorer requires the slab, INI, successful summary, step zero
+and every native sample through a sampled final step. It checks the six-place
+XYZ coordinates against the exact float32 builder grid by site ID.
+Vacancies are omitted or supplied explicitly as X or Vacant on an all-site
+frame. The only other accepted names are Ni and Cr. Use `--json NEWFILE`
+for an exclusive output. No analysis-only record can reconstruct arbitrary
+later topology definitions or restart the simulation. Keep the pilot XYZ.

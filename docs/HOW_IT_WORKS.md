@@ -538,6 +538,10 @@ Use a fresh output directory for each comparison.
 
 ### Observation hooks (optional build, off by default)
 
+See [NiCr parting pilots](PARTING.md) for the optional frozen base, independent
+log and XYZ switches, and the layer observer. In the uniform fixed-clock mode,
+a target exactly at stop uses the final state and a blank next-event field.
+
 A build with `-DPYLATKMC_OBSERVE=ON` can write extra per-replica files. It
 reads state only (no RNG draw, rate or state change), so `trajkmc.xyz` and
 `pykmc.out` stay byte-identical to a build without the option. Every key
