@@ -125,7 +125,8 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   default `overpotential_phi_eV=0` ⇒ effectively no dissolution at all. **`detached_removal_every
   = K > 0` removes the cap**: `replica.c` then sizes the vac list to every site
   (`INITCONFIG_VAC_CAPACITY_ALL`), so `max_dissolution_events` is ignored and nothing is ever
-  rejected for a full list. To exercise (or rely on) the cap, run with K = 0. The budget
+  rejected for a full list. Parting also reserves every site, even with K = 0. To exercise
+  the cap, run with K = 0 and parting off. The budget
   saturates, never wraps: the list holds at most n_sites, so any budget >= n_sites -
   n_vac_initial (and any value >= 2^31, which `replica.c` maps to the sentinel) means every
   site. `INITCONFIG_VAC_CAPACITY_ALL` is `INT32_MAX`, so the sentinel and a huge budget agree.
@@ -162,7 +163,7 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   axes.
 - **Observation hooks (`-DPYLATKMC_OBSERVE`, default OFF) must leave OFF builds untouched.** An
   OFF Release binary is sha256-identical to the off-build of `OFF_BASE` in
-  `tests/unit_py/test_incremental_build.py` (now `37720a8`, the last commit that changed the off
+  `tests/unit_py/test_incremental_build.py` (now `f486db1`, the last commit that changed the off
   runtime on purpose), and passing `-DPYLATKMC_OBSERVE=OFF` builds the same binary as omitting
   it. That holds because every use is under
   `#ifdef PYLATKMC_OBSERVE`, `observe.c` is empty without it, and the channel table at the end of

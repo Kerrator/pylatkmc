@@ -232,10 +232,7 @@ def preflight(root: Path, plan: Record, r: Record) -> tuple[Path, Slab, Ini]:
     )
     require(settings.get("write_xyz", 1) or obs.get("snapshots"), "analysis requires snapshots")
     require(physics.get("frozen_base", 0) == int(r["base"] == "frozen"), "wrong base")
-    require(
-        physics["max_dissolution_events"] > slab.composition()["Cr"] > 0,
-        "insufficient dissolution budget or missing Cr",
-    )
+    require(slab.composition()["Cr"] > 0, "missing Cr")
     require(
         settings["max_steps"] > 0
         and settings["max_time_s"] >= plan["targets_s"][-1]
@@ -1174,10 +1171,6 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
     model = r["model"]
     settings, phys = ini["run"], ini["physics"]
     cleanup = phys.get("detached_removal_every", 0)
-    budget = phys["max_dissolution_events"]
-    capacity = len(slab.positions)
-    if not cleanup:
-        capacity = min(capacity, slab.species.count(VAC) + max(4, budget))
     prefactor = phys.get("dissolution_prefactor_Hz", 0.0)
     expected = dict(
         schema=3,
@@ -1210,8 +1203,8 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
         temperature_K=phys["temperature_K"],
         phi_eV=phys["overpotential_phi_eV"],
         detached_removal_every=cleanup,
-        max_dissolution_events=budget,
-        vacancy_capacity=capacity,
+        max_dissolution_events=phys.get("max_dissolution_events", 0),
+        vacancy_capacity=len(slab.positions),
         dissolution_prefactor_Hz=prefactor,
         # All four pinned generated tables use 10 kHz for every Cr loss.
         effective_prefactor_Hz=prefactor or 1.0e4,
@@ -1304,6 +1297,7 @@ def paired_settings(root: Path, runs: dict[str, Record]) -> None:
         for k, default in (("stop_rule", "max_time"), ("write_xyz", 1), ("write_log", 1)):
             run.setdefault(k, default)
         phys.setdefault("detached_removal_every", 0)
+        phys.setdefault("max_dissolution_events", 0)
         phys.setdefault("dissolution_prefactor_Hz", 0.0)
         obs.setdefault("snapshots", 0)
         obs.setdefault("event_counts", 1)

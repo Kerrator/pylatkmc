@@ -214,6 +214,9 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
          || cfg->max_dissolution_events >= (uint64_t)INITCONFIG_VAC_CAPACITY_ALL)
             ? INITCONFIG_VAC_CAPACITY_ALL
             : (int32_t)cfg->max_dissolution_events;
+#ifdef PYLATKMC_OBSERVE
+    if (cfg->parting) extra_vac = INITCONFIG_VAC_CAPACITY_ALL;
+#endif
     int rc = initconfig_load(cfg->initconfig_path, &lat, &st, extra_vac);
     if (rc != 0) {
         fprintf(stderr, "[rank %d] initconfig_load(%s) failed: %d\n",

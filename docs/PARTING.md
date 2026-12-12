@@ -72,7 +72,6 @@ output_root = .
 [physics]
 temperature_K = 623
 overpotential_phi_eV = 4.30
-max_dissolution_events = 50000
 frozen_base = 1
 [observe]
 parting = 1
@@ -80,6 +79,9 @@ snapshots = 1
 targets_s = 0.0005,0.025,0.1,0.5,1,1.5,2
 ```
 
+* Parting reserves one vacancy slot per lattice site, even without cleanup.
+  Omit `physics.max_dissolution_events`; an explicit request remains in the
+  manifest but cannot cap parting. Acceptance requires the full site capacity.
 * `physics.frozen_base` defaults to 0. With 1 the runtime probes the generated
   action lists once on a coordinate row whose entries are the direction codes.
   A process can enroll only if none of its writes land on z=0 or 1. Both planes
@@ -104,7 +106,7 @@ targets_s = 0.0005,0.025,0.1,0.5,1,1.5,2
   later draw is excluded from all target fields. At equality the completed
   event and cleanup are included, even at terminal equality. The stop record
   may include a later event. A step cap before a target fails. A trap retains
-  its nonzero replica status. Neither qualifies for acceptance.
+  its nonzero replica status and makes every rank exit 1. Neither qualifies for acceptance.
 
 ## Records
 

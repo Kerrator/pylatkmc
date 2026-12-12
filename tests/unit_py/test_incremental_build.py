@@ -67,7 +67,7 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #   37720a8  pykmc.out's k_event is the selection rate, override included
 #            (kmc.c). The commits after it change only OBSERVE-only code,
 #            Python and fixtures, so the off-build is that program.
-OFF_BASE: str | None = None
+OFF_BASE: str | None = "f486db1b217ff68520bb4319b149cbc0eb3de76d"
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 
 

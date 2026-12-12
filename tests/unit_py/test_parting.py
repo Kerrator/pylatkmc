@@ -208,7 +208,6 @@ initconfig_path=slab.kmcinit
 temperature_K=60
 overpotential_phi_eV=4.3
 dissolution_prefactor_Hz=0.1
-max_dissolution_events=50000
 frozen_base={frozen}
 [observe]
 parting=1
@@ -280,6 +279,20 @@ def test_missing_seed_duplicates_and_wrong_pins(tmp_path: Path, pilot: Path, bin
     path.write_text(json.dumps(p))
     with pytest.raises(ValueError, match="wrong build"):
         pa.execute(path, "test")
+
+
+@pytest.mark.parametrize("requested", [None, 1, 50000])
+def test_parting_reserves_all_sites(
+    tmp_path: Path, pilot: Path, binary: Path, requested: int | None
+) -> None:
+    path = setup_run(tmp_path, pilot, binary, xyz=0, log=0)
+    if requested is not None:
+        change_ini(path, "[physics]", f"[physics]\nmax_dissolution_events={requested}")
+    result = pa.execute(path, "test")
+    assert pa.execute(path) == result
+    settings = result["test"]["settings"]
+    assert settings["max_dissolution_events"] == (requested or 0)
+    assert settings["vacancy_capacity"] == len(Slab.read(pilot).positions)
 
 
 def test_trapped_pilot_fails_closed(tmp_path: Path, pilot: Path, binary: Path) -> None:
