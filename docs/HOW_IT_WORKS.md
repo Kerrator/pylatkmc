@@ -615,7 +615,7 @@ file could not be opened, written, flushed or closed. While observing,
 stops there). In every build, observing or not, they are checked when
 `kmc_run` closes them, and the per-rank `summary.json` when it is written: a
 failed write, flush or close of any of them is `-5` as well. A trap does not
-hide either: a run that ends with no event left (`-ENODATA`, normally exit 0)
+hide either: a run that ends with no event left (`-ENODATA`, exit 1)
 but whose observation files fail to close, or whose native output or
 `summary.json` was lost, reports `-5` and exits 1. `-34` (ERANGE) means a target
 was already passed. `summary.json` gains an `"observe"` object (channel

@@ -1,5 +1,6 @@
 """NiCr scorer, release gates and a small singleton MPI pilot."""
 
+import errno
 import hashlib
 import io
 import json
@@ -279,6 +280,21 @@ def test_missing_seed_duplicates_and_wrong_pins(tmp_path: Path, pilot: Path, bin
     path.write_text(json.dumps(p))
     with pytest.raises(ValueError, match="wrong build"):
         pa.execute(path, "test")
+
+
+def test_trapped_pilot_fails_closed(tmp_path: Path, pilot: Path, binary: Path) -> None:
+    path = setup_run(tmp_path, pilot, binary, xyz=0, log=0)
+    change_ini(path, "temperature_K=60", "temperature_K=1")
+    change_ini(path, "overpotential_phi_eV=4.3", "overpotential_phi_eV=0")
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        pa.execute(path, "test")
+    assert failure.value.returncode == 1
+    assert "stop before target" in failure.value.stderr
+    run = tmp_path / "test"
+    assert read(run / "inputs/replica_0000/summary.json")["run_rc"] == -errno.ENODATA
+    assert not (run / "receipt.json").exists()
+    with pytest.raises(ValueError, match="missing or unexpected run receipts"):
+        pa.execute(path)
 
 
 def test_failed_subprocess_leaves_no_receipt(

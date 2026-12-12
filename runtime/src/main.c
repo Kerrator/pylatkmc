@@ -1,4 +1,3 @@
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,9 +66,7 @@ int main(int argc, char **argv) {
     rc = replica_run(&rep, &cfg);
     if (rc != 0) fprintf(stderr, "[rank %d] replica_run failed: %d\n", rank, rc);
 
-    /* A trap (-ENODATA: no event left) exits 0; any other failure, on any rank,
-     * makes every rank exit 1. The reduction is also the pre-aggregate barrier. */
-    int run_failed = (rc != 0 && rc != -ENODATA), any_run_failed = 0;
+    int run_failed = (rc != 0), any_run_failed = 0;
     MPI_Allreduce(&run_failed, &any_run_failed, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
     int agg_rc = replica_aggregate(&rep, &cfg);
     if (agg_rc != 0) fprintf(stderr, "[rank %d] replica_aggregate failed: %d\n", rank, agg_rc);

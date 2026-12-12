@@ -216,9 +216,9 @@ ruff check pylatkmc/ tests/ tools/ && mypy pylatkmc/     # ruff = hard gate; myp
   (`docs/HOW_IT_WORKS.md`, "Observation hooks"). `pykmc.out` columns (space-delimited, 9):
   `step time_s dt_s n_vac k_tot k_event Ea_eV proc_id site` — **no** motif/direction column.
   Full INI key list: `set_key` in `runtime/src/io/config_reader.c`.
-- Exit status (`runtime/src/main.c`, the same on every rank): **0** = every replica completed
-  or trapped. A trap (`run_rc` = `-ENODATA`, no event left) still exits 0 but **is counted in
-  `n_failed`**, so read `run_rc`, not just the status. A run (trapped or not) that lost native
+- Exit status (`runtime/src/main.c`, the same on every rank): **0** = every replica completed.
+  A trap (`run_rc` = `-ENODATA`, no event left) exits 1 and counts in `n_failed`.
+  A run (trapped or not) that lost native
   output — a failed write, flush or close of `trajkmc.xyz`/`pykmc.out` (checked at the end of
   `kmc_run` in every build; OBSERVE builds that observe also check at each sample) or of the
   per-rank `summary.json` — is `-EIO`, so it exits 1; so is a failed observation file close.

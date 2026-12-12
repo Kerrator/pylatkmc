@@ -10,7 +10,7 @@ each rank its own input file, which lets one chosen rank fail.
   * startup failure (no argument, input file, output folder) on one rank: every
     rank exits non-zero, none hangs, no replica runs;
   * failure inside kmc_run other than a trap: exit non-zero;
-  * completion and trap (-ENODATA, no event left): exit 0, summary written;
+  * completion exits 0; a trap (-ENODATA) exits 1; both write summaries;
   * aggregate_summary.json that cannot be written: every rank exits 1.
 
 Skipped without cmake or MPI. Without a usable mpirun only the singleton cases run.
@@ -337,10 +337,11 @@ def test_failure_inside_kmc_run_fails_the_run(job: _Job) -> None:
     ],
     ids=["completes", "completes-mpi", "traps", "traps-late", "traps-mpi", "completes-and-traps"],
 )
-def test_completion_and_trap_exit_zero(job: _Job, kinds: tuple[str, ...], launcher: bool) -> None:
+def test_only_completion_exits_zero(job: _Job, kinds: tuple[str, ...], launcher: bool) -> None:
     rc, statuses, err = job.run(*kinds, launcher=launcher)
 
-    assert rc == 0 and not any(statuses), err
+    expected = int(any(kind != "good" for kind in kinds))
+    assert rc == expected and statuses == [expected] * len(kinds), err
     for rank, kind in enumerate(kinds):
         summary = json.loads(job.summary(rank).read_text())
         assert summary["run_rc"] == (0 if kind == "good" else -errno.ENODATA)

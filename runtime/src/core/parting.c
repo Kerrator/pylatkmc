@@ -358,9 +358,9 @@ int parting_close(State *st, int run_rc)
     int rc = p->failed;
     if (p->snapshots && fclose(p->snapshots)) rc = -EIO;
     if (fclose(p->fp)) rc = -EIO;
-    if (!rc && !run_rc && p->next_target != p->cfg->n_targets) {
+    if (!rc && (!run_rc || run_rc == -ENODATA) && p->next_target != p->cfg->n_targets) {
         fprintf(stderr, "parting: stop before target %.17g s\n", p->cfg->targets[p->next_target]);
-        rc = -ERANGE;
+        rc = run_rc ? run_rc : -ERANGE;
     }
     release(p);
     st->parting = NULL;

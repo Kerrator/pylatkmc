@@ -434,8 +434,7 @@ int kmc_run(KmcContext *ctx)
 
     /* Lost native output (trajkmc.xyz, pykmc.out) fails the run in every
      * build, observing or not: a write that failed is sticky in ferror, and
-     * buffered rows show only at the flush in fclose. A trap ends a run
-     * normally (exit 0), so it must not hide that: -EIO replaces -ENODATA as
+     * buffered rows show only at the flush in fclose. -EIO replaces -ENODATA as
      * it replaces 0; any other failure keeps its own code. */
     int xyz_rc = xyz_close(&xyz);
     int log_rc = pykmc_out_close(&out_log);

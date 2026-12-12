@@ -345,7 +345,7 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
     int part_rc = parting_close(&st, run_rc);
     if (part_rc && (!run_rc || run_rc == -ENODATA)) run_rc = part_rc;
     /* Final "stop" row and closes; a failed close fails the run, a trapped
-     * one (-ENODATA, which exits 0) included. */
+     * one (-ENODATA) included. */
     int obs_close_rc = observe_close(ctx.obs, &st);
     if (obs_close_rc != 0 && (run_rc == 0 || run_rc == -ENODATA)) {
         fprintf(stderr, "[rank %d] closing the observation files failed: run_rc %d -> %d\n",
@@ -387,8 +387,7 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
     int sum_rc = write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K,
                                         cfg);
 #endif
-    /* A lost summary.json fails the replica, a trapped one (-ENODATA, which
-     * exits 0) included; the file, if any, still holds the run's own run_rc. */
+    /* The file, if any, still holds the run's own run_rc. */
     if (sum_rc != 0 && (run_rc == 0 || run_rc == -ENODATA)) run_rc = sum_rc;
 #ifdef PYLATKMC_OBSERVE
     if (identity.ready && !sum_rc &&

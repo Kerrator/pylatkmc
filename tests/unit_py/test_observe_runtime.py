@@ -789,11 +789,13 @@ def test_a_trap_does_not_hide_a_failed_native_write(
     trap_binaries: dict, tmp_path: Path, flag: str, extra: str
 ) -> None:
     """With no vacancy the run traps before its first step (run_rc -ENODATA,
-    which exits 0). The file-size limit sits one byte below trajkmc.xyz's
+    which exits 1). The file-size limit sits one byte below trajkmc.xyz's
     t = 0 frame, so that frame's flush fails at the end-of-run check, which
     must turn the trap into -EIO and exit 1, observing or not."""
     trap_binary = trap_binaries[flag]
-    _, probe = _run(trap_binary, FULL_NI_SLAB, tmp_path / "probe", sample_every=0, extra=extra)
+    _, probe = _run(
+        trap_binary, FULL_NI_SLAB, tmp_path / "probe", sample_every=0, extra=extra, status=1
+    )
     assert (_summary(probe)["run_rc"], _summary(probe)["n_steps"]) == (ENODATA, 0)
     sizes = _sizes(probe)
     limit = sizes.pop("trajkmc.xyz") - 1
@@ -821,7 +823,7 @@ def test_a_trap_does_not_hide_a_failed_observation_close(trap_binary: Path, tmp_
     written: that line is the evidence, with the -ENODATA it replaced."""
     slab = _one_atom_slab(tmp_path / "one_atom.kmcinit")
     extra = "[observe]\nevent_counts = 1\n"
-    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra)
+    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra, status=1)
     assert (_summary(probe)["run_rc"], _summary(probe)["n_steps"]) == (ENODATA, 1)
     sizes = _sizes(probe)
     limit = sizes["event_counts.csv"] - 1
@@ -849,13 +851,13 @@ def test_a_trap_does_not_hide_a_failed_observation_close(trap_binary: Path, tmp_
 def test_a_lost_summary_json_is_eio(
     trap_binaries: dict, tmp_path: Path, flag: str, extra: str
 ) -> None:
-    """One atom takes a step, then the run traps (-ENODATA, exit 0). The
+    """One atom takes a step, then the run traps (-ENODATA, exit 1). The
     limit sits one byte below summary.json's size (with an "observe" object
     when observing), above every native stream, so only summary.json is cut
     short: the replica must fail with -EIO, not pass as a trap."""
     trap_binary = trap_binaries[flag]
     slab = _one_atom_slab(tmp_path / "one_atom.kmcinit")
-    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra)
+    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra, status=1)
     assert (_summary(probe)["run_rc"], _summary(probe)["n_steps"]) == (ENODATA, 1)
     sizes = _sizes(probe)
     limit = sizes["summary.json"] - 1
