@@ -210,7 +210,7 @@ All notable changes to pylatkmc are documented here, following
   summaries survived in a reused output folder.
   - A setup failure is counted in `n_failed` with its error code.
   - If any replica fails, every rank exits 1. A trap (`run_rc` = `-ENODATA`)
-    still exits 0 and is still counted in `n_failed`. An `ENODATA` error from
+    counts in `n_failed` and exits 1 on every rank. An `ENODATA` error from
     opening a file is reported as `-EIO`, so it cannot pass as a trap.
   - If startup fails on any rank, no replica runs and every rank exits 1, or 2
     if a rank was given no input file; before, the other ranks could hang. An

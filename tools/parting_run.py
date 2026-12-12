@@ -81,15 +81,20 @@ def verify_inputs(run: Path, pins: dict[str, str]) -> None:
 def launch(binary: Path, run: Path) -> None:
     directory = run / "inputs"
     uid = read(run / "started.json")["launch_id"]
-    result = subprocess.run(
-        [binary, "input.ini"],
-        cwd=directory,
-        env={**os.environ, "PYLATKMC_LAUNCH_ID": uid},
-        check=True,
-        stdout=sys.stderr,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            [binary, "input.ini"],
+            cwd=directory,
+            env={**os.environ, "PYLATKMC_LAUNCH_ID": uid},
+            check=True,
+            stdout=sys.stderr,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        if exc.stderr:
+            sys.stderr.write(exc.stderr)
+        raise
     sys.stderr.write(result.stderr)
     for name in ("replica_0000", "aggregate_summary.json"):
         require(

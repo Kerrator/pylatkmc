@@ -295,7 +295,9 @@ def test_parting_reserves_all_sites(
     assert settings["vacancy_capacity"] == len(Slab.read(pilot).positions)
 
 
-def test_trapped_pilot_fails_closed(tmp_path: Path, pilot: Path, binary: Path) -> None:
+def test_trapped_pilot_fails_closed(
+    tmp_path: Path, pilot: Path, binary: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
     path = setup_run(tmp_path, pilot, binary, xyz=0, log=0)
     change_ini(path, "temperature_K=60", "temperature_K=1")
     change_ini(path, "overpotential_phi_eV=4.3", "overpotential_phi_eV=0")
@@ -303,6 +305,8 @@ def test_trapped_pilot_fails_closed(tmp_path: Path, pilot: Path, binary: Path) -
         pa.execute(path, "test")
     assert failure.value.returncode == 1
     assert "stop before target" in failure.value.stderr
+    assert "kmc_run: trapped at step 0" in failure.value.stderr
+    assert failure.value.stderr in capfd.readouterr().err
     run = tmp_path / "test"
     assert read(run / "inputs/replica_0000/summary.json")["run_rc"] == -errno.ENODATA
     assert not (run / "receipt.json").exists()
