@@ -33,9 +33,7 @@ REACH_TOOL = REPO_ROOT / "tools" / "gen_reach_template.py"
 B1 = "ctrl_auag623"
 B1_PHI = 2.9073
 T_K = 623.0
-# Long B1 stress trajectories can stall after a slow dissolution followed
-# by a fast hop at 623 K. Keep the step counts and narrow the rate span.
-B1_STRESS_K = 950
+B1_STRESS_K = 623
 RUNTIME = REPO_ROOT / "runtime" / "src"
 DRIVER = Path(__file__).parent / "_incremental_test_driver.c"
 INTERNALS = Path(__file__).parent / "_incremental_internals.c"

@@ -143,13 +143,10 @@ def test_dissolution_fires_and_creates_vacancy(demo_binary: Path, tmp_path: Path
     assert summary["n_vac"] >= 1, "dissolution should leave at least one vacancy"
 
 
-@pytest.mark.parametrize(("temperature", "steps"), [(500.0, 1), (800.0, 50)])
+@pytest.mark.parametrize(("temperature", "steps"), [(500.0, 1), (623.0, 50)])
 def test_overpotential_scales_first_rate(
     demo_binary: Path, tmp_path: Path, temperature: float, steps: int
 ) -> None:
-    # At 500 K and zero bias the first dissolution takes billions of seconds.
-    # The subsequent hop cannot advance that clock. Keep the original rate
-    # comparison there and exercise a full 50 steps at a higher temperature.
     for phi in (0.0, 0.5):
         summary = _run(demo_binary, tmp_path, phi=phi, T_K=temperature, steps=steps)
         assert summary["n_steps"] == steps
