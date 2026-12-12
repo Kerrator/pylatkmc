@@ -11,10 +11,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
-    from .parting_protocol import Record, check_summary, parse_ini, read, real
+    from .parting_protocol import Record, check_summary, matches, parse_ini, read, real, sha, single
     from .slab_substrate_patch import CR, NI, VAC, Slab, require
 else:
-    from parting_protocol import check_summary, parse_ini, read, real
+    from parting_protocol import check_summary, matches, parse_ini, read, real, sha, single
     from slab_substrate_patch import CR, NI, VAC, Slab, require
 
 SPECIES = {"Ni": NI, "Cr": CR, "X": VAC, "Vacant": VAC}
@@ -32,6 +32,8 @@ def frames(
     *,
     cleanup: int = 0,
     summary: Record | None = None,
+    limit: float = 0,
+    frozen: bool = False,
 ) -> Iterator[tuple[int, float, bytearray]]:
     """IDs are one-based sites. Only graph edges cross the periodic seams."""
     n = len(slab.positions)
@@ -39,6 +41,7 @@ def frames(
     cell = f"{x:.6f} 0.0 0.0 0.0 {y:.6f} 0.0 0.0 0.0 {z:.6f}"
     coords = [[f"{v:.6f}" for v in xyz] for xyz in slab.positions]
     previous = -1.0
+    prior = bytearray(slab.species)
     last_step = 0
     inventory_before = [slab.species.count(s) for s in (NI, CR)]
     minimum_removed = [0, 0]
@@ -79,6 +82,12 @@ def frames(
                 seen[site] = 1
                 state[site] = sp
             require(frame or state == slab.species, "step zero differs from slab")
+            if frozen:
+                require(
+                    state[: 2 * slab.area] == slab.species[: 2 * slab.area], "frozen base changed"
+                )
+            if limit and step < steps[-1]:
+                require(t < float(f"{limit:.9e}"), "earlier eligible stop")
             current = [state.count(s) for s in (NI, CR)]
             if frame:
                 gap = step - last_step
@@ -97,22 +106,63 @@ def frames(
                             lower <= summary.get(f"n_detached_removed_{name}", 0),
                             "frame exceeds removal budget",
                         )
-            inventory_before, last_step = current, step
+                motion(slab, prior, state, gap, bool(due))
+            inventory_before, last_step, prior = current, step, state
             yield step, t, state
         require(not fp.read(1), "unexpected or duplicate frame")
 
 
+def motion(slab: Slab, pre: bytearray, post: bytearray, steps: int, cleanup: bool) -> None:
+    """Necessary motion bounds without relying on a producer's event ledger."""
+    changed = [i for i, (a, b) in enumerate(zip(pre, post, strict=True)) if a != b]
+    loss = post.count(VAC) - pre.count(VAC)
+    require(len(changed) <= 2 * steps + (loss if cleanup else -loss), "too many changed sites")
+    for sp in (NI, CR):
+        # Loss can originate on either side of a horizontal cut. Only a
+        # net increase on one side proves movement through that cut.
+        lost = pre.count(sp) - post.count(sp)
+        flux = moves = 0
+        for z in range(slab.layers):
+            start = z * slab.area
+            end = start + slab.area
+            flux += post.count(sp, start, end) - pre.count(sp, start, end)
+            moves += max(0, flux, -flux - lost)
+        require(moves <= steps - (0 if cleanup else loss), "impossible cross-plane traffic")
+    if steps != 1:
+        return
+    # Reconstruct one adjacent hop, a vertical exchange or Cr dissolution.
+    # A scheduled cleanup can hide either endpoint of the initiating event.
+    for site in changed:
+        if not pre[site]:
+            continue
+        candidates = [
+            j
+            for j in slab.adjacency[site]
+            if pre[j] != pre[site] and (not pre[j] or j // slab.area != site // slab.area)
+        ]
+        if pre[site] == CR:
+            candidates.append(-1)
+        for other in candidates:
+            if not cleanup and len(changed) != (1 if other < 0 else 2):
+                continue
+            trial = pre.copy()
+            if other < 0:
+                trial[site] = VAC
+            else:
+                trial[site], trial[other] = trial[other], trial[site]
+            if cleanup:
+                solid = connected(slab, trial, 0, False)
+                if solid:
+                    for i in range(len(trial)):
+                        if i not in solid:
+                            trial[i] = VAC
+            if trial == post:
+                return
+    raise ValueError("impossible single-step move")
+
+
 def neighbors(slab: Slab, site: int) -> Iterator[int]:
-    nx, ny = slab.header["nx"], slab.header["ny"]
-    z, xy = divmod(site, slab.area)
-    x, y = divmod(xy, ny)
-    for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
-        yield z * slab.area + (x + dx) % nx * ny + (y + dy) % ny
-    for other in (z - 1, z + 1):
-        if 0 <= other < slab.layers:
-            for dx in (0, 2 * (z % 2) - 1):
-                for dy in (0, 2 * (z % 2) - 1):
-                    yield other * slab.area + (x + dx) % nx * ny + (y + dy) % ny
+    yield from slab.adjacency[site]
 
 
 def connected(slab: Slab, state: bytes | bytearray, plane: int, void: bool) -> set[int]:
@@ -122,7 +172,7 @@ def connected(slab: Slab, state: bytes | bytearray, plane: int, void: bool) -> s
     queue = [i for i in range(plane * slab.area, (plane + 1) * slab.area) if allowed(i)]
     seen = set(queue)
     for s in queue:
-        for j in neighbors(slab, s):
+        for j in slab.adjacency[s]:
             if j not in seen and allowed(j):
                 seen.add(j)
                 queue.append(j)
@@ -210,6 +260,8 @@ def score(
     *,
     cleanup: int = 0,
     summary: Record | None = None,
+    limit: float = 0,
+    frozen: bool = False,
 ) -> Record:
     require(steps and steps[0] == 0 and steps[-1] > 0, "need step zero and a final frame")
     initial = inventory(slab, slab.species)
@@ -217,7 +269,16 @@ def score(
     hit = first_full = None
     series: list[tuple[int, int]] = []
     for frame, (step, t, state) in enumerate(
-        frames(path, slab, steps, temperature, cleanup=cleanup, summary=summary)
+        frames(
+            path,
+            slab,
+            steps,
+            temperature,
+            cleanup=cleanup,
+            summary=summary,
+            limit=limit,
+            frozen=frozen,
+        )
     ):
         d = depth(slab, initial, inventory(slab, state))
         if hit is None and d >= threshold:
@@ -266,7 +327,11 @@ def main() -> None:
     args = parser.parse_args()
     ini = parse_ini(args.run / "input.ini", launching=False)
     rep = args.run / "replica_0000"
-    slab = Slab.read(args.slab or args.run / ini["paths"]["initconfig_path"])
+    initial_path = args.slab or args.run / ini["paths"]["initconfig_path"]
+    slab = Slab.read(initial_path)
+    require(ini["run"].get("write_xyz", 1), "XYZ disabled")
+    manifest = rep / "manifest.json"
+    pinned = manifest.exists() or manifest.is_symlink()
     require(args.n_alloy in (None, slab.alloy), "alloy mask mismatch")
     stride = ini["run"].get("sample_every", 1000)
     summary = read(rep / "summary.json")
@@ -281,7 +346,32 @@ def main() -> None:
         args.rule,
         cleanup=ini["physics"].get("detached_removal_every", 0),
         summary=summary,
+        frozen=bool(ini["physics"].get("frozen_base")),
+        limit=ini["run"].get("max_time_s", 0),
     )
+    result["provenance"] = "manifest-bound" if pinned else "unpinned-historical"
+    if pinned:
+        m = read(manifest)
+        require(
+            matches(m["write_xyz"], 1)
+            and matches(m["rank"], 0)
+            and matches(m["run_rc"], 0)
+            and m["input_sha256"] == sha(args.run / "input.ini")
+            and m["slab_sha256"] == sha(initial_path)
+            and m["phi_eV"] == ini["physics"].get("overpotential_phi_eV", 0)
+            and m["temperature_K"] == ini["physics"].get("temperature_K", 500)
+            and m["max_time_s"] == ini["run"].get("max_time_s", 0)
+            and matches(m["base_seed"], summary["base_seed"])
+            and matches(m["sample_every"], stride),
+            "incompatible manifest",
+        )
+        for name in ("summary.json", "trajkmc.xyz"):
+            file = rep / name
+            single(file)
+            require(
+                matches(m["files"][name], dict(bytes=file.stat().st_size, sha256=sha(file))),
+                "stale manifest file",
+            )
     final = result["final"]
     require(final["time_s"] == summary["total_time_s"], "wrong terminal clock")
     for name, initial, remaining, dissolved in (

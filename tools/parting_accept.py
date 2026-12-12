@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import itertools
 import json
 import math
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING or __package__:
     from . import strict_parting as strict
+    from .parting_events import Events, partner
     from .parting_protocol import (
         Ini,
         Record,
@@ -25,12 +27,14 @@ if TYPE_CHECKING or __package__:
         read,
         real,
         sha,
+        single,
         uint,
     )
-    from .parting_run import launch, observer_build
+    from .parting_run import check_identity, launch, observer_build, stage, verify_inputs
     from .slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 else:
     import strict_parting as strict
+    from parting_events import Events, partner
     from parting_protocol import (
         check_summary,
         count,
@@ -41,9 +45,10 @@ else:
         read,
         real,
         sha,
+        single,
         uint,
     )
-    from parting_run import launch, observer_build
+    from parting_run import check_identity, launch, observer_build, stage, verify_inputs
     from slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,6 +92,16 @@ def balance(
 
 def plan_runs(plan: Record) -> dict[str, Record]:
     """Require the declared Cartesian product, including completely absent groups."""
+    require(
+        set(plan)
+        == {"commit", "models", "cr_pct", "bases", "seeds", "targets_s", "builds", "runs"},
+        "unknown or missing plan fields",
+    )
+    require(
+        set(plan["builds"]) == set(plan["models"])
+        and all(set(build) == {"binary", "binary_sha256"} for build in plan["builds"].values()),
+        "unknown or missing build fields",
+    )
     require(re.fullmatch("[a-f0-9]{40}", plan["commit"]), "need a clean commit pin")
     axes = [plan[k] for k in ("models", "cr_pct", "bases", "seeds")]
     for axis in axes:
@@ -112,6 +127,21 @@ def plan_runs(plan: Record) -> dict[str, Record]:
     pairs: dict[tuple[int, int], tuple[str, str, int]] = {}
     physical: set[tuple[str, str, int, str]] = set()
     for r in plan["runs"]:
+        require(
+            set(r)
+            == {
+                "model",
+                "base",
+                "seed",
+                "cr_pct",
+                "tag",
+                "base_seed",
+                "slab_sha256",
+                "builder_sha256",
+                "input_sha256",
+            },
+            "unknown or missing run fields",
+        )
         key = (r["model"], r["cr_pct"], r["base"], r["seed"])
         tag = r["tag"]
         require(
@@ -146,6 +176,7 @@ def preflight(root: Path, plan: Record, r: Record) -> tuple[Path, Slab, Ini]:
         "input_sha256": run / "input.ini",
     }
     for k, path in inputs.items():
+        single(path)
         require(
             not path.is_symlink() and sha(path) == (build if k == "binary_sha256" else r)[k],
             f"wrong {k} pin",
@@ -191,6 +222,7 @@ def preflight(root: Path, plan: Record, r: Record) -> tuple[Path, Slab, Ini]:
         not settings.get("write_xyz", 1) or settings["sample_every"] == 1,
         "XYZ pilot requires stride 1",
     )
+    require(settings.get("write_xyz", 1) or obs.get("snapshots"), "analysis requires snapshots")
     require(physics.get("frozen_base", 0) == int(r["base"] == "frozen"), "wrong base")
     require(
         physics["max_dissolution_events"] > slab.composition()["Cr"] > 0,
@@ -237,11 +269,11 @@ def check_layers(row: Record, slab: Slab, initial: list[list[int]], frozen: bool
     for lower, upper in zip(layers, reversed(layers), strict=True):
         attached = lower[4] + lower[5]
         require(
-            (solid or not attached) and (solid != slab.area or attached == sum(lower[:2])),
+            (solid or not attached) and (solid <= slab.area - 4 or attached == sum(lower[:2])),
             "impossible solid connectivity",
         )
         require(
-            (wet or not upper[3]) and (wet != slab.area or upper[3] == upper[2]),
+            (wet or not upper[3]) and (wet <= slab.area - 4 or upper[3] == upper[2]),
             "impossible wet connectivity",
         )
         solid, wet = attached, upper[3]
@@ -284,6 +316,12 @@ def check_interval(prev: Record, row: Record, cadence: int) -> None:
         require(all(a[8:10] == b[8:10] for a, b in pairs), "unscheduled cleanup")
     # Net traffic across each horizontal cut is a lower bound on the
     # number of adjacent-plane moves. A swap moves one atom of each species.
+    # Swaps cancel in net atom traffic. Only hops can move a vacancy.
+    flux = vacancy_moves = 0
+    for a, b in pairs:
+        flux += sum(b[10:]) - sum(a[10:])
+        vacancy_moves += abs(flux)
+    require(vacancy_moves <= delta["hop_cr_ni"] + delta["hop_cr_cr"], "impossible vacancy transfer")
     for idx, hop in ((10, "hop_cr_ni"), (11, "hop_cr_cr")):
         flux = moves = 0
         for a, b in pairs:
@@ -354,7 +392,11 @@ def observations(
             fields.add("cleanup_cr")
         if kind not in ("zero", "target", "stop"):
             fields.update(("site", "proc"))
-        require(set(row) == fields and matches(row["schema"], 2), "bad checkpoint schema")
+        if manifest["snapshots"]:
+            fields.add("snapshot")
+            if kind == "cleanup_hit":
+                fields.update(("before_snapshot", "before_time_s"))
+        require(set(row) == fields and matches(row["schema"], 3), "bad checkpoint schema")
         key = (kind, step, target)
         require(
             key not in seen
@@ -518,6 +560,8 @@ def observations(
             require(above != (row["kind"] == "hit"), "duplicate threshold transition")
             above = not above
         require(above == (row["depth"] >= threshold), "missing threshold transition")
+    if manifest["max_time_s"]:
+        check_stop(rows, manifest)
     return rows, native
 
 
@@ -535,36 +579,32 @@ def process_channels(model: str, names: list[str]) -> list[str]:
     return [names[i] for i in indices]
 
 
-def process_directions(model: str) -> list[str | None]:
-    """Read the direction of each two-site action in generated enum order."""
-    source = (ROOT / "models" / model / "generated/proclist.c").read_text()
-    labels = re.findall(r"^    P_(\w+),$", source, re.MULTILINE)
-    require(len(labels) == MODELS[model], "bad generated process enum")
-    return [
-        next((field[4:] for field in label.split("__") if field.startswith("nn1_")), None)
-        for label in labels
-    ]
-
-
-def partner(slab: Slab, site: int, direction: str) -> int:
-    ny = int(slab.header["ny"])
-    z, xy = divmod(site, slab.area)
-    x, y = divmod(xy, ny)
-    if "_" in direction:
-        vertical, signs = direction.split("_")
-        dx, dy = (z % 2 - (sign == "m") for sign in signs)
-        z += {"up": 1, "down": -1}[vertical]
-    else:
-        dx, dy = {"px": (1, 0), "mx": (-1, 0), "py": (0, 1), "my": (0, -1)}[direction]
-    require(0 <= z < slab.layers, "event across a free surface")
-    return z * slab.area + (x + dx) % int(slab.header["nx"]) * ny + (y + dy) % ny
+def check_stop(rows: list[Record], m: Record) -> None:
+    """A bracket fixes the first eligible stop even between native samples."""
+    last = rows[-1]
+    limit = m["max_time_s"]
+    stride = m["sample_every"] if m["stop_rule"] == "sample_after_max_time" else 1
+    for row in rows:
+        step, t, nxt = row["step"], row["time_s"], row["next_s"]
+        if t >= limit:
+            require(
+                last["step"] <= ((step + stride - 1) // stride) * stride, "earlier eligible stop"
+            )
+        if t == limit or (t < limit and nxt is not None and nxt >= limit):
+            first = step + int(t < limit)
+            due = ((first + stride - 1) // stride) * stride
+            require(
+                last["step"] == due
+                and (due != first or last["time_s"] == (t if t == limit else nxt)),
+                "invalid stop bracket",
+            )
 
 
 def check_action(
     slab: Slab,
     previous: bytearray,
     state: bytearray,
-    prior: Record,
+    prior: Record | None,
     row: Record,
     channel: str,
     direction: str | None,
@@ -573,8 +613,8 @@ def check_action(
     """Independently apply the generated event, then any scheduled cleanup."""
     site = row["site"]
     expected = bytearray(previous)
-    dissolved = [layer[7] for layer in prior["layers"]]
-    removed = [layer[8:10] for layer in prior["layers"]]
+    dissolved = [0] * slab.layers
+    removed = [[0, 0] for _ in range(slab.layers)]
     if channel == "dissolution_cr":
         require(previous[site] == CR and state[site] == VAC, "wrong Cr dissolution site")
         expected[site] = VAC
@@ -602,11 +642,18 @@ def check_action(
                     removed[i // slab.area][int(sp == CR)] += 1
                     expected[i] = VAC
     require(state == expected, "wrong XYZ event or cleanup")
-    require(
-        dissolved == [layer[7] for layer in row["layers"]]
-        and removed == [layer[8:10] for layer in row["layers"]],
-        "wrong per-layer loss",
-    )
+    if prior is not None:
+        require(
+            all(
+                a[7] + d == b[7] and a[8] + r[0] == b[8] and a[9] + r[1] == b[9]
+                for a, b, d, r in zip(
+                    prior["layers"], row["layers"], dissolved, removed, strict=True
+                )
+            ),
+            "wrong per-layer loss",
+        )
+    if row["kind"] == "cleanup_hit":
+        require(row["cleanup_cr"] == [r[1] for r in removed], "wrong cleanup transition counts")
 
 
 def check_elapsed(dt: float, prior: Record, row: Record) -> None:
@@ -620,6 +667,148 @@ def check_elapsed(dt: float, prior: Record, row: Record) -> None:
         and (row["step"] != prior["step"] + 1 or abs(dt - elapsed) <= tolerance),
         "impossible log dt",
     )
+
+
+def unpack(fp: BinaryIO, index: Record, n: int) -> bytearray:
+    """The JSONL row provides kind, step and time for its packed record."""
+    offset = fp.tell()
+    size = (n + 3) // 4
+    data = fp.read(size)
+    require(
+        len(data) == size
+        and matches(index, dict(offset=offset, sha256=hashlib.sha256(data).hexdigest())),
+        "bad snapshot index or digest",
+    )
+    require(n % 4 == 0 or data[-1] >> (2 * (n % 4)) == 0, "nonzero snapshot padding")
+    state = bytearray((value >> shift) & 3 for value in data for shift in (0, 2, 4, 6))
+    del state[n:]
+    require(3 not in state, "reserved snapshot species")
+    return state.translate(bytes.maketrans(b"\x02", bytes([CR])))
+
+
+def check_attack(slab: Slab, state: bytearray, row: Record) -> None:
+    site = row["site"]
+    bath = strict.connected(slab, state, slab.layers - 1, True)
+    attached = strict.connected(slab, state, 0, False)
+    require(
+        state[site] == CR
+        and row["attached_before"] == (site in attached)
+        and row["wet_before"] == any(j in bath for j in slab.adjacency[site]),
+        "bad pre-dissolution connectivity",
+    )
+
+
+def snapshot_interval(
+    slab: Slab, previous: bytearray, state: bytearray, prior: Record, row: Record
+) -> None:
+    gap = row["step"] - prior["step"]
+    if not gap:
+        require(previous == state, "different snapshots at same step")
+        return
+    change = sum(a != b for a, b in zip(previous, state, strict=True))
+    removed = sum(
+        b[j] - a[j] for a, b in zip(prior["layers"], row["layers"], strict=True) for j in (8, 9)
+    )
+    dissolutions = row["dissolved_cr"] - prior["dissolved_cr"]
+    require(change <= 2 * gap - dissolutions + removed, "snapshot exceeds action budget")
+    delta = {k: v - prior["channels"][k] for k, v in row["channels"].items()}
+    swaps = sum(delta.get(k, 0) for k in SWAPS)
+    for species, hop in ((NI, "hop_cr_ni"), (CR, "hop_cr_cr")):
+        arrivals = sum(a != species and b == species for a, b in zip(previous, state, strict=True))
+        require(arrivals <= delta[hop] + swaps, "snapshot exceeds species moves")
+    if gap == 1 and ("proc" not in row or row["kind"].startswith("before_")):
+        strict.motion(slab, previous, state, 1, bool(removed))
+
+
+def check_snapshots(
+    rep: Path,
+    slab: Slab,
+    manifest: Record,
+    rows: list[Record],
+    channels: list[str],
+    events: Events,
+    totals: dict[int, str],
+) -> None:
+    previous = bytearray(slab.species)
+    prior = rows[0]
+    with (rep / "snapshots.bin").open("rb") as fp:
+        for row in rows:
+            step = row["step"]
+            state = unpack(fp, row["snapshot"], len(previous))
+            require(
+                strict.topology(slab, state) == [layer[:6] for layer in row["layers"]],
+                "snapshot topology or inventory mismatch",
+            )
+            snapshot_interval(slab, previous, state, prior, row)
+            if row["kind"] == "before_bottom":
+                check_attack(slab, state, row)
+            if row["kind"].startswith("before_"):
+                events.check(state, row["proc"], row["site"])
+            elif "proc" in row:
+                proc = row["proc"]
+                if row["kind"] == "cleanup_hit":
+                    pre = unpack(fp, row["before_snapshot"], len(previous))
+                    require(
+                        number(row["before_time_s"])
+                        and prior["time_s"] <= row["before_time_s"] <= row["time_s"],
+                        "bad pre-cleanup event time",
+                    )
+                    events.check(pre, proc, row["site"])
+                    require(
+                        strict.depth(
+                            slab, strict.inventory(slab, slab.species), strict.inventory(slab, pre)
+                        )
+                        < (46 * slab.alloy + 99) // 100,
+                        "false cleanup-only hit",
+                    )
+                    if step == prior["step"] + 1:
+                        require(
+                            previous == pre and row["before_time_s"] == prior["time_s"],
+                            "bad cleanup pre-state",
+                        )
+                    else:
+                        strict.motion(slab, previous, pre, step - prior["step"] - 1, True)
+                    check_action(
+                        slab,
+                        pre,
+                        state,
+                        None,
+                        row,
+                        channels[proc],
+                        events.directions[proc],
+                        manifest,
+                    )
+                elif step > prior["step"] + 1:
+                    # Without a removal pass the final event is reversible,
+                    # even though the intervening trajectory was not recorded.
+                    cadence = manifest["detached_removal_every"]
+                    if not cadence or step % cadence:
+                        site = row["site"]
+                        direction = events.directions[proc]
+                        pre = state.copy()
+                        if direction:
+                            other = partner(slab, site, direction)
+                            pre[site], pre[other] = pre[other], pre[site]
+                        else:
+                            pre[site] = CR
+                        events.check(pre, proc, site)
+                        check_action(
+                            slab, pre, state, None, row, channels[proc], direction, manifest
+                        )
+                if step == prior["step"] + 1:
+                    events.check(previous, proc, row["site"], totals.get(step))
+                    check_action(
+                        slab,
+                        previous,
+                        state,
+                        prior,
+                        row,
+                        channels[proc],
+                        events.directions[proc],
+                        manifest,
+                    )
+            previous, prior = state, row
+        require(not fp.read(1), "extra snapshot data")
 
 
 def check_streams(
@@ -647,6 +836,11 @@ def check_streams(
                 "wrong counter row",
             )
     channels = process_channels(manifest["model"], names)
+    events = Events(slab, manifest, summary["n_procs"])
+    totals: dict[int, str] = {}
+    for record in rows:
+        if "proc" in record:
+            events.geometry(record["proc"], record["site"])
     if manifest["write_log"]:
         prior = rows[0]
         with (rep / "pykmc.out").open() as fp:
@@ -668,6 +862,8 @@ def check_streams(
                     "bad log row",
                 )
                 check_elapsed(real(fields[2]), prior, row)
+                events.check_rate(row["proc"], fields)
+                totals[row["step"]] = fields[4]
                 channel = channels[uint(fields[7])]
                 require(
                     uint(fields[7]) == row["proc"]
@@ -686,9 +882,11 @@ def check_streams(
                         ],
                         "bad cleanup log",
                     )
+    if manifest["snapshots"]:
+        check_snapshots(rep, slab, manifest, rows, channels, events, totals)
     if manifest["write_xyz"]:
         require(manifest["sample_every"] == 1, "XYZ pilot requires stride 1")
-        directions = process_directions(manifest["model"])
+        directions = events.directions
         samples = [rows[0], *native]
         offline = strict.frames(
             rep / "trajkmc.xyz",
@@ -708,19 +906,10 @@ def check_streams(
                 "XYZ disagrees with observer",
             )
             if row["step"] in attacks:
-                attack = attacks[row["step"]]
-                site = attack["site"]
-                bath = strict.connected(slab, state, slab.layers - 1, True)
-                attached = strict.connected(slab, state, 0, False)
-                require(
-                    state[site] == CR
-                    and attack["attached_before"] == (site in attached)
-                    and attack["wet_before"]
-                    == any(j in bath for j in strict.neighbors(slab, site)),
-                    "bad pre-dissolution connectivity",
-                )
+                check_attack(slab, state, attacks[row["step"]])
             if previous is not None:
                 proc = row["proc"]
+                events.check(previous, proc, row["site"], totals.get(row["step"]))
                 check_action(
                     slab, previous, state, prior, row, channels[proc], directions[proc], manifest
                 )
@@ -824,7 +1013,7 @@ def check_summaries(s: Record, a: Record, m: Record, slab: Slab, ini: Ini) -> No
     )
     require(number(s["mean_msd_A2"]), "bad MSD")
     shared = dict(
-        parting_schema=2,
+        parting_schema=3,
         base_seed=m["base_seed"],
         n_procs=MODELS[model],
         build_hash=m["commit"],
@@ -896,7 +1085,9 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
         capacity = min(capacity, slab.species.count(VAC) + max(4, budget))
     prefactor = phys.get("dissolution_prefactor_Hz", 0.0)
     expected = dict(
-        schema=2,
+        schema=3,
+        snapshots=ini["observe"].get("snapshots", 0),
+        launch_id=read(run / "started.json")["launch_id"],
         model=model,
         commit=plan["commit"],
         rank=0,
@@ -935,6 +1126,8 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
     for key, v in expected.items():
         require(matches(m[key], v), f"wrong {key}")
     files = {"parting.jsonl", "event_counts.csv", "summary.json"}
+    if m["snapshots"]:
+        files.add("snapshots.bin")
     if m["write_log"]:
         files.add("pykmc.out")
     if m["write_xyz"]:
@@ -968,65 +1161,129 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
         ):
             require(row["time_s"] < m["max_time_s"], "continued beyond stopping rule")
     check_streams(rep, slab, m, s, rows, native)
-    return outcome(rows, slab)
+    verified = (
+        "temperature_K",
+        "phi_eV",
+        "dissolution_prefactor_Hz",
+        "effective_prefactor_Hz",
+        "detached_removal_every",
+        "max_dissolution_events",
+        "vacancy_capacity",
+        "stop_rule",
+        "max_steps",
+        "max_time_s",
+        "sample_every",
+        "write_xyz",
+        "write_log",
+        "snapshots",
+        "targets_s",
+    )
+    return {**outcome(rows, slab), "settings": {k: m[k] for k in verified}}
 
 
 def receipt(run: Path, plan_hash: str) -> Record:
     return dict(
         plan_sha256=plan_hash,
         tag=run.name,
+        launch_id=read(run / "started.json")["launch_id"],
         exit_code=0,
         manifest_sha256=sha(run / "replica_0000/manifest.json"),
         aggregate_sha256=sha(run / "aggregate_summary.json"),
     )
 
 
+def paired_settings(root: Path, runs: dict[str, Record]) -> None:
+    """Read every declared INI before starting any arm, including pending partners."""
+    reference = None
+    for tag, r in runs.items():
+        path = root / tag / "input.ini"
+        single(path)
+        require(sha(path) == r["input_sha256"], "wrong input_sha256 pin")
+        ini = parse_ini(path)
+        run, phys, obs = ini["run"], ini["physics"], ini["observe"]
+        require(
+            phys.pop("frozen_base", 0) == int(r["base"] == "frozen")
+            and run.pop("base_seed") == r["base_seed"],
+            "wrong base or kinetic seed",
+        )
+        for k, default in (("stop_rule", "max_time"), ("write_xyz", 1), ("write_log", 1)):
+            run.setdefault(k, default)
+        phys.setdefault("detached_removal_every", 0)
+        phys.setdefault("dissolution_prefactor_Hz", 0.0)
+        obs.setdefault("snapshots", 0)
+        obs.setdefault("event_counts", 1)
+        obs.setdefault("targets_s", [2.0])
+        if reference is None:
+            reference = ini
+        require(ini == reference, "unmatched effective settings across arms")
+
+
 def execute(plan_path: Path, tag: str | None = None) -> dict[str, Record]:
-    plan = read(plan_path)
+    single(plan_path)
     plan_hash = sha(plan_path)
+    plan = read(plan_path)
     root = plan_path.resolve().parent
     runs = plan_runs(plan)
+    paired_settings(root, runs)
     if not tag:
         observed = {p.parent.name for p in root.glob("*/receipt.json")}
         require(observed == set(runs), "missing or unexpected run receipts")
     results = {}
+    ids: set[str] = set()
     for key in [tag] if tag else runs:
         r = runs[key]
         run = root / key
         binary, slab, ini = preflight(root, plan, r)
+        build = observer_build(binary)
         done = run / "receipt.json"
-        if tag:
-            require(
-                {p.name for p in run.iterdir()} == {"input.ini", "slab.kmcinit", "builder.json"},
-                "run directory is not fresh",
-            )
-            # Exclusive creation also keeps a failed subprocess from being retried in place.
-            with (run / "started.json").open("x") as fp:
-                json.dump(dict(plan_sha256=plan_hash, tag=key), fp)
-            launch(binary, run)
-        allowed = {
-            "input.ini",
-            "slab.kmcinit",
-            "builder.json",
-            "started.json",
-            "replica_0000",
-            "aggregate_summary.json",
+        pins = {
+            "input.ini": r["input_sha256"],
+            "slab.kmcinit": r["slab_sha256"],
+            "builder.json": r["builder_sha256"],
         }
+        marker = dict(plan_sha256=plan_hash, tag=key)
+        if tag:
+            require({p.name for p in run.iterdir()} == set(pins), "run directory is not fresh")
+            check_identity(binary, build)
+            stage(run, marker, pins)
+            launch(binary, run)
+        allowed = set(pins) | {"inputs", "started.json", "replica_0000", "aggregate_summary.json"}
         if not tag:
             allowed.add("receipt.json")
         require({p.name for p in run.iterdir()} == allowed, "unexpected or missing run files")
         started = run / "started.json"
+        start = read(started)
+        uid = start["launch_id"]
         require(
-            read(started) == dict(plan_sha256=plan_hash, tag=key)
+            re.fullmatch("[0-9a-f]{32}", uid)
+            and uid not in ids
+            and start == {**marker, "launch_id": uid}
             and started.stat().st_mtime_ns >= plan_path.stat().st_mtime_ns,
             "stale start marker",
         )
-        for path in [run / "aggregate_summary.json", *(run / "replica_0000").iterdir()]:
+        ids.add(uid)
+        outputs = [run / "aggregate_summary.json", *(run / "replica_0000").iterdir()]
+        for path in outputs:
+            single(path)
             require(path.stat().st_mtime_ns >= started.stat().st_mtime_ns, "stale output")
         expected = receipt(run, plan_hash)
         if not tag:
             require(matches(read(done), expected), "bad receipt")
+            require(
+                done.stat().st_mtime_ns >= max(p.stat().st_mtime_ns for p in outputs),
+                "stale receipt",
+            )
         result = validate(root, plan, r, slab, ini)
+        verify_inputs(run, pins)
+        single(plan_path)
+        require(
+            sha(plan_path) == plan_hash
+            and observer_build(binary) == build
+            and build["binary_sha256"] == plan["builds"][r["model"]]["binary_sha256"]
+            and read(started) == start
+            and receipt(run, plan_hash) == expected,
+            "launch identities changed",
+        )
         if tag:
             tmp = run / "receipt.tmp"
             with tmp.open("x") as fp:

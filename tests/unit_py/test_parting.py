@@ -1,7 +1,11 @@
 """NiCr scorer, release gates and a small singleton MPI pilot."""
 
+import hashlib
+import io
 import json
+import os
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +16,8 @@ import pytest
 from tools import parting_accept as pa
 from tools import parting_run
 from tools import strict_parting as strict
+from tools.kmcfmt import INITCONFIG_MAGIC, write_header
+from tools.parting_events import Events, partner
 from tools.parting_protocol import Record, decode, read, sha
 from tools.slab_substrate_patch import CR, NI, Slab, patch
 
@@ -203,6 +209,7 @@ max_dissolution_events=50000
 frozen_base={frozen}
 [observe]
 parting=1
+snapshots={1 - xyz}
 targets_s=1e-20,2
 """)
     mode = "frozen" if frozen else "legacy"
@@ -347,6 +354,7 @@ def test_all_site_frozen_mask(tmp_path: Path, binary: Path, slab: Path) -> None:
             f"-I{REPO_ROOT}/models/{MODEL}/generated",
             REPO_ROOT / "tests/unit_py/_parting_mask.c",
             binary.parent / "libpylatkmc_lib.a",
+            *([] if sys.platform == "darwin" else ["-lcrypto"]),
             "-lm",
             "-o",
             exe,
@@ -381,6 +389,7 @@ def cleaned(tmp_path_factory: pytest.TempPathFactory, binary: Path) -> Path:
     slab = audit_slab(tmp_path_factory.mktemp("dust"), "dust", 90)
     root = tmp_path_factory.mktemp("cleaned")
     path = setup_run(root, slab, binary)
+    change_ini(path, "snapshots=0", "snapshots=1")
     change_ini(path, "max_steps=50", "max_steps=150")
     change_ini(path, "prefactor_Hz=0.1", "prefactor_Hz=5\ndetached_removal_every=4")
     plan = read(path)
@@ -755,7 +764,13 @@ def test_false_cleanup_transition_rejected(cleaned: Path, tmp_path: Path) -> Non
     rep = shutil.copytree(cleaned, tmp_path / "probe") / "test/replica_0000"
     rows = read_rows(rep)
     hit = next(row for row in rows if row["kind"] == "hit")
-    hit.update(kind="cleanup_hit", cleanup_cr=[0] * len(hit["layers"]))
+    pre = next(row for row in rows if row["kind"] == "before_crossing")
+    hit.update(
+        kind="cleanup_hit",
+        cleanup_cr=[0] * len(hit["layers"]),
+        before_snapshot=pre["snapshot"],
+        before_time_s=pre["time_s"],
+    )
     rows.remove(next(row for row in rows if row["kind"] == "before_crossing"))
     path = reseal(rep, rows)
     with pytest.raises(ValueError, match="cleanup transition"):
@@ -770,3 +785,436 @@ def test_c_comments_and_sample_stop(tmp_path: Path, binary: Path, pilot: Path) -
     rep = tmp_path / "test/replica_0000"
     assert read(rep / "summary.json")["n_steps"] == 4
     assert read(rep / "manifest.json")["stop_rule"] == "sample_after_max_time"
+
+
+@pytest.fixture(scope="module")
+def sparse(tmp_path_factory: pytest.TempPathFactory, pilot: Path, binary: Path) -> Path:
+    root = tmp_path_factory.mktemp("sparse")
+    path = setup_run(root, pilot, binary, xyz=0, log=0)
+    change_ini(path, "sample_every=1", "sample_every=3")
+    accepted = pa.execute(path, "test")
+    assert accepted == pa.execute(path)
+    assert accepted["test"]["settings"]["snapshots"] == 1
+    return root
+
+
+@pytest.fixture
+def packed(sparse: Path, tmp_path: Path) -> Path:
+    return shutil.copytree(sparse, tmp_path / "sparse-probe") / "test/replica_0000"
+
+
+def test_checkpoint_index(packed: Path, cleaned: Path, sample: Path) -> None:
+    assert not (sample / "snapshots.bin").exists()
+    assert not (packed / "trajkmc.xyz").exists() and not (packed / "pykmc.out").exists()
+    for rep, n in ((packed, 150), (cleaned / "test/replica_0000", 225)):
+        rows = read_rows(rep)
+        kinds = {r["kind"] for r in rows}
+        assert {"zero", "before_bottom", "bottom", "target", "native", "stop"} <= kinds
+        if n == 225:
+            assert {"before_crossing", "hit"} <= kinds
+        data = (rep / "snapshots.bin").read_bytes()
+        size = (n + 3) // 4
+        assert len(data) == size * len(rows)
+        for i, row in enumerate(rows):
+            piece = data[i * size : (i + 1) * size]
+            assert row["snapshot"] == dict(
+                offset=i * size, sha256=hashlib.sha256(piece).hexdigest()
+            )
+        assert read(rep / "manifest.json")["files"]["snapshots.bin"]["bytes"] == len(data)
+
+
+@pytest.mark.parametrize(
+    "case", ["reserved", "padding", "offset", "short", "extra", "digest", "swap"]
+)
+def test_corrupt_occupancy(packed: Path, case: str) -> None:
+    file = packed / "snapshots.bin"
+    data = bytearray(file.read_bytes())
+    rows = read_rows(packed)
+    index = next(r for r in rows if r["target_s"] == 2)["snapshot"]
+    i = index["offset"]
+    if case == "reserved":
+        data[i] |= 3
+    elif case == "padding":
+        data[i + 37] |= 128
+    elif case == "offset":
+        index["offset"] = 0
+    elif case == "short":
+        data.pop()
+    elif case == "extra":
+        data.append(0)
+    elif case == "digest":
+        data[i] = 0
+    else:
+        # Exchange a Ni and Cr in the target plane. The interval contains
+        # just one dissolution, even though the layer totals still agree.
+        def code(site: int) -> int:
+            return int(data[i + site // 4] >> (2 * (site % 4)) & 3)
+
+        sites = [next(j for j in range(50, 75) if code(j) == sp) for sp in (1, 2)]
+        for site in sites:
+            data[i + site // 4] ^= 3 << (2 * (site % 4))
+    if case != "digest":
+        index["sha256"] = hashlib.sha256(data[i : i + 38]).hexdigest()
+    file.write_bytes(data)
+    path = reseal(packed, rows)
+    with pytest.raises(ValueError, match="snapshot"):
+        pa.execute(path)
+
+
+def test_snapshot_dependencies(tmp_path: Path, pilot: Path, binary: Path) -> None:
+    plan = setup_run(tmp_path, pilot, binary, xyz=0)
+    change_ini(plan, "snapshots=1", "snapshots=0")
+    with pytest.raises(ValueError, match="analysis requires snapshots"):
+        pa.execute(plan, "test")
+    change_ini(plan, "parting=1\nsnapshots=0\ntargets_s=1e-20,2", "parting=0\nsnapshots=1")
+    with pytest.raises(ValueError, match="snapshots require"):
+        pa.execute(plan, "test")
+    assert subprocess.run([binary, "input.ini"], cwd=tmp_path / "test").returncode > 0
+
+
+@pytest.mark.parametrize(
+    "case", ["self", "order", "direction", "class", "offset1", "index1", "offset2", "index2"]
+)
+def test_canonical_slab_graph(tmp_path: Path, pilot: Path, binary: Path, case: str) -> None:
+    slab = Slab.read(pilot)
+    data = bytearray(slab.raw)
+    n = len(slab.species)
+    first = 16 + struct.unpack_from("<I", data, 8)[0] + 12 * n
+    off = first + (4 * (n + 1 + slab.header["nn1_count"]) if case.endswith("2") else 0)
+    idx = off + 4 * (n + 1)
+    if case == "self":
+        for site, other in ((52, 76), (76, 52)):
+            start = struct.unpack_from("<i", data, off + 4 * site)[0]
+            j = start + slab.adjacency[site].index(other)
+            struct.pack_into("<i", data, idx + 4 * j, site)
+    elif case == "order":
+        data[idx : idx + 8] = data[idx + 4 : idx + 8] + data[idx : idx + 4]
+    elif case == "direction":
+        data[-1] ^= 1
+    elif case == "class":
+        data[slab.offset - 1] ^= 1
+    elif case.startswith("offset"):
+        struct.pack_into("<i", data, off + 4, -1)
+    else:
+        struct.pack_into("<i", data, idx, n)
+    plan = setup_run(tmp_path, pilot, binary)
+    run = tmp_path / "test"
+    file = run / "slab.kmcinit"
+    file.write_bytes(data)
+    obj = read(plan)
+    obj["runs"][0]["slab_sha256"] = sha(file)
+    plan.write_text(json.dumps(obj))
+    with pytest.raises(ValueError, match="graph|direction|class|CSR"):
+        pa.execute(plan, "test")
+    assert not (run / "started.json").exists()
+    if case.startswith(("offset", "index")):
+        assert subprocess.run([binary, "input.ini"], cwd=run).returncode > 0
+
+
+@pytest.mark.parametrize("case", ["duplicate", "cell", "seed", "vacuum", "length"])
+def test_builder_header_exact(pilot: Path, tmp_path: Path, case: str) -> None:
+    slab = Slab.read(pilot)
+    data = slab.raw
+    length = struct.unpack_from("<I", data, 8)[0]
+    if case == "duplicate":
+        data = data[:8] + struct.pack("<I", length + 12) + data[12:13] + b'"seed":303, ' + data[13:]
+    elif case == "length":
+        data += b"\0"
+    else:
+        h = slab.header
+        if case == "cell":
+            h["cell"].append(1.0)
+        elif case == "seed":
+            h["seed"] = 303.0
+        else:
+            h["vacuum_A"] = 0
+        fp = io.BytesIO()
+        write_header(fp, INITCONFIG_MAGIC, h)
+        data = fp.getvalue() + data[12 + length :]
+    bad = tmp_path / "bad"
+    bad.write_bytes(data)
+    with pytest.raises(ValueError, match="header|length"):
+        Slab.read(bad)
+
+
+@pytest.mark.parametrize("where", ["plan", "build", "run"])
+def test_closed_pilot_schema(sample: Path, where: str) -> None:
+    plan = read(sample.parent.parent / "plan.json")
+    obj = {"plan": plan, "build": plan["builds"][MODEL], "run": plan["runs"][0]}[where]
+    obj.update(temperature_K=623, phi_eV=-8, write_xyz=0)
+    with pytest.raises(ValueError, match="unknown"):
+        pa.plan_runs(plan)
+
+
+def test_unmatched_pair(tmp_path: Path, pilot: Path, binary: Path) -> None:
+    path = setup_run(tmp_path, pilot, binary)
+    other = shutil.copytree(tmp_path / "test", tmp_path / "mobile")
+    ini = other / "input.ini"
+    ini.write_text(
+        ini.read_text().replace("frozen_base=1", "frozen_base=0").replace("Hz=0.1", "Hz=0.2")
+    )
+    plan = read(path)
+    plan["bases"].append("legacy")
+    plan["runs"].append(dict(plan["runs"][0], base="legacy", tag="mobile", input_sha256=sha(ini)))
+    path.write_text(json.dumps(plan))
+    with pytest.raises(ValueError, match="effective settings"):
+        pa.execute(path, "test")
+    assert not (tmp_path / "test/started.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("key", "addition"),
+    [
+        ("[run]", "summary_every=7"),
+        ("[paths]", "ratetable_path=absent.csv"),
+        ("[observe]", "event_counts=0"),
+        ("targets_s=1e-20,2", "[validation]\nrng_replay_path=absent"),
+    ],
+)
+def test_inert_launch_settings(
+    tmp_path: Path, pilot: Path, binary: Path, key: str, addition: str
+) -> None:
+    path = setup_run(tmp_path, pilot, binary)
+    change_ini(path, key, key + "\n" + addition)
+    with pytest.raises(ValueError, match="inert|conflicting"):
+        pa.execute(path, "test")
+    assert not (tmp_path / "test/started.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("commit", "2" * 40),
+        ("model", "wrong"),
+        ("PYLATKMC_INCREMENTAL", "OFF"),
+        ("PYLATKMC_REPLAY_ORDER", "OFF"),
+    ],
+)
+def test_false_direct_build(
+    tmp_path: Path, pilot: Path, binary: Path, key: str, value: str
+) -> None:
+    setup_run(tmp_path, pilot, binary)
+    exe = Path(shutil.copy(binary, tmp_path))
+    bm = binary.parent / "BUILD-MANIFEST.txt"
+    (tmp_path / bm.name).write_text(
+        "\n".join(
+            f"{key}: {value}" if line.startswith(key + ": ") else line
+            for line in bm.read_text().splitlines()
+        )
+    )
+    with pytest.raises(ValueError, match="identity|OBSERVE"):
+        parting_run.direct(exe, tmp_path / "test")
+    assert not (tmp_path / "test/started.json").exists()
+
+
+def test_strict_inventory_preserving_teleport(sample: Path) -> None:
+    path = sample / "trajkmc.xyz"
+    lines = path.read_text().splitlines(keepends=True)
+    positions = Slab.read(sample.parent / "slab.kmcinit").positions
+    indices = [i for i in range(79, 153) if lines[i].startswith("Cr ")]
+    for site, i in enumerate(indices[:4], 75):
+        lines[i] = "Cr " + " ".join(f"{v:.6f}" for v in positions[site]) + f" {site + 1}\n"
+    path.write_text("".join(lines))
+    result = strict_cli(sample)
+    assert result.returncode and "too many changed sites" in result.stderr
+
+
+def test_strict_distance_and_move(pilot: Path) -> None:
+    slab = Slab.read(pilot)
+    for dest, steps, error in [(125, 2, "traffic"), (87, 1, "single-step")]:
+        pre = bytearray(slab.species)
+        post = pre.copy()
+        post[50], post[dest] = 0, pre[50]
+        with pytest.raises(ValueError, match=error):
+            strict.motion(slab, pre, post, steps, False)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "error"),
+    [
+        ("write_xyz=1", "write_xyz=0", "XYZ disabled"),
+        ("phi_eV=4.3", "phi_eV=0", "manifest"),
+        ("max_time_s=2", "max_time_s=0.01", "earlier eligible stop"),
+    ],
+)
+def test_strict_manifest_and_earlier_stop(sample: Path, old: str, new: str, error: str) -> None:
+    ini = sample.parent / "input.ini"
+    ini.write_text(ini.read_text().replace(old, new))
+    result = strict_cli(sample)
+    assert result.returncode and error in result.stderr
+
+
+@pytest.mark.parametrize("name", ["slab_sha256", "input_sha256", "summary.json", "trajkmc.xyz"])
+def test_strict_hash_and_history(sample: Path, name: str) -> None:
+    path = sample / "manifest.json"
+    obj = read(path)
+    if name in obj:
+        obj[name] = "0" * 64
+    else:
+        obj["files"][name]["sha256"] = "0" * 64
+    path.write_text(json.dumps(obj))
+    assert strict_cli(sample).returncode
+    path.rename(sample / "unbound.json")
+    assert json.loads(strict_cli(sample).stdout)["provenance"] == "unpinned-historical"
+
+
+@pytest.mark.parametrize("mode", ["dual", "sparse"])
+def test_ineligible_attack(sample: Path, packed: Path, mode: str) -> None:
+    rep = sample if mode == "dual" else packed
+    rows = read_rows(rep)
+    for row in rows:
+        if row.get("proc") == 302:
+            row["proc"] = 264
+    if mode == "dual":
+        log = rep / "pykmc.out"
+        lines = log.read_text().splitlines()
+        events = Events(Slab.read(rep.parent / "slab.kmcinit"), read(rep / "manifest.json"), 326)
+        fields = lines[1].split()
+        fields[5:8] = [f"{events.rates[264]:.6e}", f"{events.energies[264]:.4f}", "264"]
+        lines[1] = " ".join(fields)
+        log.write_text("\n".join(lines) + "\n")
+    path = reseal(rep, rows)
+    with pytest.raises(ValueError, match="ineligible process"):
+        pa.execute(path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [(5, "1.700000e+00"), (6, "-700.0000"), (4, "2.000000e+00")]
+)
+def test_log_rate_recomputed(sample: Path, field: int, value: str) -> None:
+    log = sample / "pykmc.out"
+    lines = log.read_text().splitlines()
+    fields = lines[1].split()
+    fields[field] = value
+    lines[1] = " ".join(fields)
+    log.write_text("\n".join(lines) + "\n")
+    path = reseal(sample)
+    with pytest.raises(ValueError, match="rate"):
+        pa.execute(path)
+
+
+def test_exchange_and_landing_gates(sample: Path) -> None:
+    slab = Slab.read(sample.parent / "slab.kmcinit")
+    m = dict(read(sample / "manifest.json"), base="legacy")
+    events = Events(slab, m, 326)
+    state = bytearray([NI] * len(slab.positions))
+    other = partner(slab, 52, "down_pp")
+    state[other] = CR
+    proc = events.indices["surface_exchange__ni_top_cr_below__nn1_down_pp"]
+    with pytest.raises(ValueError, match="ineligible"):
+        events.check(state, proc, 52)
+    state[51] = 0
+    events.check(state, proc, 52)
+    # Vacant landing site 52 with a single isolated patch on its far side.
+    state = bytearray(len(state))
+    mover = 53
+    state[mover] = NI
+    for j in set(slab.adjacency[mover]) - set(slab.adjacency[52]) - {52}:
+        state[j] = NI
+    nv = sum(not state[j] for j in slab.adjacency[mover])
+    hop = events.indices[f"hop_cr__nv1_{nv}__nn1_py__ni"]
+    with pytest.raises(ValueError, match="ineligible"):
+        events.check(state, hop, 52)
+
+
+@pytest.mark.parametrize("lie", ["attachment", "wet", "access"])
+def test_sparse_connectivity_recomputed(packed: Path, lie: str) -> None:
+    rows = read_rows(packed)
+    t = next(r for r in rows if r["target_s"] == 2)
+    if lie == "attachment":
+        t["layers"][2][4] = 0
+        t["breakup"] = 1
+    elif lie == "wet":
+        t["layers"][3][3] = 0
+    else:
+        t["bottom_access"] = 0
+    path = reseal(packed, rows)
+    with pytest.raises(ValueError):
+        pa.execute(path)
+
+
+@pytest.mark.parametrize("case", ["frozen", "Ni", "dry"])
+def test_sparse_event_sites(packed: Path, case: str) -> None:
+    rows = read_rows(packed)
+    for row in rows:
+        if case == "frozen" and row["kind"] == "native":
+            row["site"] = 0
+        if row["kind"] in ("before_bottom", "bottom"):
+            if case == "Ni":
+                row["site"] = 50
+            elif case == "dry":
+                row["wet_before"] = 0
+    path = reseal(packed, rows)
+    with pytest.raises(ValueError):
+        pa.execute(path)
+
+
+def test_false_stop_bracket(packed: Path) -> None:
+    rows = read_rows(packed)
+    t = next(r for r in rows if r["target_s"] == 2)
+    before = next(r for r in rows if r["kind"] == "bottom")
+    for k in ("step", "channels", "time_s", "layers", "dissolved_cr"):
+        t[k] = before[k]
+    file = packed / "snapshots.bin"
+    data = bytearray(file.read_bytes())
+    i, j = t["snapshot"]["offset"], before["snapshot"]["offset"]
+    data[i : i + 38] = data[j : j + 38]
+    t["snapshot"]["sha256"] = before["snapshot"]["sha256"]
+    file.write_bytes(data)
+    path = reseal(packed, rows)
+    with pytest.raises(ValueError, match="stop bracket"):
+        pa.execute(path)
+
+
+def test_first_permitted_sample_stop() -> None:
+    m = dict(stop_rule="sample_after_max_time", sample_every=5, max_time_s=2)
+    t = dict(step=5, time_s=1.9, next_s=2.1)
+    stop = dict(step=10, time_s=2.5, next_s=None)
+    pa.check_stop([t, stop], m)
+    with pytest.raises(ValueError, match="stop bracket"):
+        pa.check_stop([t, dict(stop, step=15)], m)
+    with pytest.raises(ValueError, match="eligible stop|stop bracket"):
+        pa.check_stop([dict(t, time_s=2.0), stop], m)
+
+
+def test_input_race_no_receipt(
+    tmp_path: Path, pilot: Path, binary: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = setup_run(tmp_path, pilot, binary)
+    original = parting_run.launch
+
+    def mutate(exe: Path, run: Path) -> None:
+        original(exe, run)
+        ini = run / "input.ini"
+        copy = run / "inputs/input.ini"
+        assert not copy.stat().st_mode & 0o222
+        ini.write_text(ini.read_text().replace("frozen_base=1", "frozen_base=0"))
+        assert "frozen_base=1" in copy.read_text()
+
+    monkeypatch.setattr(pa, "launch", mutate)
+    with pytest.raises(ValueError, match="changed input pin"):
+        pa.execute(plan, "test")
+    assert not (tmp_path / "test/receipt.json").exists()
+
+
+@pytest.mark.parametrize("case", ["manifest", "receipt", "start", "aggregate", "time", "launch_id"])
+def test_metadata_freshness(sample: Path, case: str, tmp_path: Path) -> None:
+    run = sample.parent
+    receipt = run / "receipt.json"
+    manifest = sample / "manifest.json"
+    plan = run.parent / "plan.json"
+    if case == "time":
+        os.utime(receipt, ns=(1, 1))
+    elif case == "launch_id":
+        manifest.write_text(json.dumps(dict(read(manifest), launch_id="0" * 32)))
+        reseal(sample)
+    else:
+        source = {
+            "start": run / "started.json",
+            "receipt": receipt,
+            "aggregate": run / "aggregate_summary.json",
+            "manifest": manifest,
+        }[case]
+        os.link(source, tmp_path / "alias")
+    with pytest.raises(ValueError, match="single|linked|receipt|launch_id|regular"):
+        pa.execute(plan)

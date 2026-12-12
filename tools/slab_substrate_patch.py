@@ -9,13 +9,14 @@ import json
 import math
 import struct
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING or __package__:
-    from .kmcfmt import INITCONFIG_MAGIC, read_header
+    from .kmcfmt import INITCONFIG_MAGIC, read_header, write_header
 else:
-    from kmcfmt import INITCONFIG_MAGIC, read_header
+    from kmcfmt import INITCONFIG_MAGIC, read_header, write_header
 
 VAC, NI, CR = 0, 1, 3
 
@@ -27,6 +28,49 @@ def require(ok: object, message: str) -> None:
 
 def f32(x: float) -> float:
     return float(struct.unpack("<f", struct.pack("<f", x))[0])
+
+
+def canonical_header(stream: io.BytesIO) -> dict[str, Any]:
+    """Exact builder encoding also excludes duplicate keys and excess padding."""
+    h = read_header(stream, INITCONFIG_MAGIC)
+    encoded = io.BytesIO()
+    write_header(encoded, INITCONFIG_MAGIC, h)
+    require(stream.getvalue()[: stream.tell()] == encoded.getvalue(), "noncanonical slab header")
+    integers = {
+        "version",
+        "n_sites",
+        "n_layers",
+        "n_atom_layers",
+        "n_adatom_layers",
+        "nx",
+        "ny",
+        "nz",
+        "n_elements",
+        "n_vacancies",
+        "seed",
+        "nn1_count",
+        "nn2_count",
+    }
+    decimals = {"nn_dist", "vacuum_layers", "vacuum_A"}
+    require(
+        set(h)
+        == integers
+        | decimals
+        | {"cell", "element_names", "lattice", "orientation", "primary_element"}
+        and all(type(h[k]) is int and h[k] >= 0 for k in integers)
+        and all(type(h[k]) is float and math.isfinite(h[k]) for k in decimals)
+        and isinstance(h["cell"], list)
+        and len(h["cell"]) == 3
+        and all(type(v) is float and math.isfinite(v) for v in h["cell"])
+        and h["n_elements"] == 4
+        and h["n_vacancies"] == 0
+        and h["primary_element"] == "Ni"
+        and h["nz"] == h["n_atom_layers"]
+        and h["vacuum_A"] == 0
+        and h["nn_dist"] == 3.524 / math.sqrt(2),
+        "invalid builder header fields",
+    )
+    return h
 
 
 @dataclass
@@ -56,7 +100,7 @@ class Slab:
     def read(cls, path: Path, *, backed: bool = True) -> Slab:
         raw = path.read_bytes()
         stream = io.BytesIO(raw)
-        h = read_header(stream, INITCONFIG_MAGIC)
+        h = canonical_header(stream)
         require(h["version"] == 1 and stream.read(4) == b"\1\0\0\0", "bad slab version")
         require(h["lattice"] == "fcc" and h["orientation"] == "100", "expected FCC(100)")
         require(h["element_names"] == ["X", "Ni", "Fe", "Cr"], "bad species map")
@@ -76,19 +120,76 @@ class Slab:
         offset = layer + 2 * n
         require(edges > 0 and len(raw) == offset + n + edges, "bad slab length")
         positions = list(struct.iter_unpack("<fff", raw[start : start + 12 * n]))
-        for site, pos in enumerate(positions):
+        for site in range(n):
             z, xy = divmod(site, nx * ny)
             x, y = divmod(xy, ny)
             shift = (z % 2) * nn / 2
             expected = (f32(x * nn + shift), f32(y * nn + shift), f32(z * dz))
-            require(pos == expected and raw[layer + site] == z, f"bad FCC site/parity {site + 1}")
+            require(
+                raw[start + 12 * site : start + 12 * (site + 1)] == struct.pack("<fff", *expected)
+                and raw[layer + site] == z,
+                f"bad FCC site/parity {site + 1}",
+            )
+            expected_class = 0 if z == full - 1 else 1 if z == full - 2 else 2
+            require(raw[layer + n + site] == expected_class, "wrong site class")
             sp = raw[offset + site]
             require(
                 sp in (NI, CR) if z < full else sp == VAC, f"bad initial species/mask {site + 1}"
             )
             if backed and z < 2:
                 require(sp == NI, "expected two pure Ni base layers")
-        return cls(h, raw, offset, positions)
+        slab = cls(h, raw, offset, positions)
+        slab.check_graph(start + 12 * n)
+        return slab
+
+    def shell(self, site: int, second: bool) -> tuple[int, ...]:
+        """Regenerate periodic FCC(100) shells independently of the input CSR."""
+        nx, ny = int(self.header["nx"]), int(self.header["ny"])
+        z, xy = divmod(site, self.area)
+        x, y = divmod(xy, ny)
+        plane = (
+            ((1, 1), (1, -1), (-1, 1), (-1, -1)) if second else ((0, 1), (0, -1), (1, 0), (-1, 0))
+        )
+        sites = [z * self.area + (x + dx) % nx * ny + (y + dy) % ny for dx, dy in plane]
+        gap = 2 if second else 1
+        shifts = (0,) if second else (0, 2 * (z % 2) - 1)
+        for other in (z - gap, z + gap):
+            if 0 <= other < self.layers:
+                sites.extend(
+                    other * self.area + (x + dx) % nx * ny + (y + dy) % ny
+                    for dx in shifts
+                    for dy in shifts
+                )
+        return tuple(sorted(sites))
+
+    @cached_property
+    def adjacency(self) -> list[tuple[int, ...]]:
+        return [self.shell(i, False) for i in range(len(self.positions))]
+
+    def check_graph(self, start: int) -> None:
+        n = len(self.positions)
+        direction = self.offset + n
+        for second, key in ((False, "nn1_count"), (True, "nn2_count")):
+            m = self.header[key]
+            offsets = struct.unpack_from(f"<{n + 1}i", self.raw, start)
+            start += 4 * (n + 1)
+            indices = struct.unpack_from(f"<{m}i", self.raw, start)
+            start += 4 * m
+            require(
+                offsets[0] == 0
+                and offsets[n] == m
+                and all(a <= b for a, b in zip(offsets, offsets[1:]))
+                and all(0 <= i < n for i in indices),
+                "bad CSR range",
+            )
+            for i in range(n):
+                a, b = offsets[i : i + 2]
+                expected = self.shell(i, True) if second else self.adjacency[i]
+                require(indices[a:b] == expected, f"noncanonical {key} graph at {i}")
+                z = i // self.area
+                codes = bytes(int(second) + 2 * (j // self.area != z) for j in expected)
+                require(self.raw[direction + a : direction + b] == codes, "wrong direction family")
+            direction += m
 
     def composition(self) -> dict[str, int]:
         alloy = self.species[2 * self.area : (self.alloy + 2) * self.area]

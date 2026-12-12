@@ -44,8 +44,15 @@ def decode(text: str) -> Record:
     return result
 
 
+def single(path: Path) -> None:
+    require(
+        path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1,
+        f"missing or linked file {path}",
+    )
+
+
 def read(path: Path) -> Record:
-    require(path.is_file() and not path.is_symlink(), f"missing or linked file {path}")
+    single(path)
     return decode(path.read_text())
 
 
@@ -133,6 +140,7 @@ KEYS: dict[str, dict[str, Callable[[str], Any]]] = {
     ),
     "observe": dict(
         parting=switch,
+        snapshots=switch,
         targets_s=targets,
         event_counts=switch,
         fixed_clock_count=uint,
@@ -180,6 +188,16 @@ def parse_ini(path: Path, *, launching: bool = True) -> Ini:
     )
     if run.get("stop_rule") == "sample_after_max_time":
         require(run.get("max_time_s", 0) > 0 and run.get("sample_every", 1000) > 0, "bad stop rule")
+    if launching:
+        require(
+            "summary_every" not in run
+            and "ratetable_path" not in ini["paths"]
+            and "rng_replay_path" not in ini.get("validation", {}),
+            "inert launch key",
+        )
+        require(not obs.get("parting") or obs.get("event_counts", 1), "conflicting event_counts")
+        require(not obs.get("fixed_clock_hz") or obs.get("fixed_clock_count"), "inert fixed clock")
+    require(not obs.get("snapshots") or obs.get("parting"), "snapshots require parting")
     if obs.get("parting"):
         require(
             run.get("sample_every", 1000) > 0 and not obs.get("fixed_clock_count"),
