@@ -22,6 +22,7 @@ if TYPE_CHECKING or __package__:
         check_next_time,
         check_stop,
         check_summary,
+        clock,
         count,
         decode,
         matches,
@@ -51,6 +52,7 @@ else:
         check_next_time,
         check_stop,
         check_summary,
+        clock,
         count,
         decode,
         matches,
@@ -396,8 +398,11 @@ def observations(
             "kind",
             "step",
             "time_s",
+            "time_lo_s",
+            "high_repeats",
             "target_s",
             "next_s",
+            "next_lo_s",
             "rejects",
             "depth",
             "channels",
@@ -419,7 +424,7 @@ def observations(
         if manifest["snapshots"]:
             fields.add("snapshot")
             if kind == "cleanup_hit":
-                fields.update(("before_snapshot", "before_time_s"))
+                fields.update(("before_snapshot", "before_time_s", "before_time_lo_s"))
         require(set(row) == fields and matches(row["schema"], 3), "bad checkpoint schema")
         key = (kind, step, target)
         require(
@@ -520,7 +525,7 @@ def observations(
     for i, (a, b) in enumerate(zip(before, bottom, strict=True)):
         require(
             a["step"] + 1 == b["step"]
-            and a["next_s"] == b["time_s"]
+            and clock(a, "next") == clock(b)
             and (a["proc"], a["site"]) == (b["proc"], b["site"])
             and processes[a["proc"]] == "dissolution_cr"
             and a["site"] // slab.area == 2
@@ -546,7 +551,7 @@ def observations(
         )
         require(
             a["step"] + 1 == b["step"]
-            and a["next_s"] == b["time_s"]
+            and clock(a, "next") == clock(b)
             and (a["proc"], a["site"]) == (b["proc"], b["site"]),
             "bad crossing pair",
         )
@@ -707,16 +712,22 @@ def infer_action(
     raise ValueError(f"no eligible {channel} action for step {row['step']}")
 
 
+def _two_sum(left: float, right: float) -> tuple[float, float]:
+    total = left + right
+    part = total - left
+    return total, (left - (total - part)) + (right - part)
+
+
 def check_elapsed(dt: float, prior: Record, row: Record) -> None:
-    elapsed = row["time_s"] - prior["time_s"]
-    # The log prints dt with %.6e. A subtraction of successive full
-    # precision state clocks can also lose up to one ulp of the later clock.
-    half_unit = 0.5 * 10 ** (int(f"{dt:.6e}".split("e")[1]) - 6) if dt else 0
-    tolerance = half_unit + math.ulp(row["time_s"])
+    """The 17-digit wait uniquely identifies the binary64 draw (no rejects)."""
+    start = clock(prior)
+    end = clock(row)
+    high, error = _two_sum(start[0], dt)
+    candidate = _two_sum(high, error + start[1])
     require(
-        elapsed > 0
-        and 0 < dt <= elapsed + tolerance
-        and (row["step"] != prior["step"] + 1 or abs(dt - elapsed) <= tolerance),
+        dt > 0
+        and end > start
+        and (candidate == end if row["step"] == prior["step"] + 1 else candidate <= end),
         "impossible log dt",
     )
 
@@ -855,16 +866,6 @@ def check_snapshots(
                 if row["kind"] == "cleanup_hit":
                     pre = unpack(fp, row["before_snapshot"], len(previous))
                     require(
-                        number(row["before_time_s"])
-                        and row["before_time_s"] < row["time_s"]
-                        and (
-                            row["before_time_s"] == prior["time_s"]
-                            if step == prior["step"] + 1
-                            else row["before_time_s"] > prior["time_s"]
-                        ),
-                        "bad pre-cleanup event time",
-                    )
-                    require(
                         strict.depth(
                             slab, strict.inventory(slab, slab.species), strict.inventory(slab, pre)
                         )
@@ -941,6 +942,7 @@ def check_streams(
         if "proc" in record:
             events.geometry(record["proc"], record["site"])
     if manifest["write_log"]:
+        by_step = {record["step"]: record for record in rows}
         prior = rows[0]
         with (rep / "pykmc.out").open() as fp:
             det = DET if "n_detached_removed" in summary else []
@@ -951,7 +953,7 @@ def check_streams(
                 require(
                     len(fields) == len(LOG) + len(det)
                     and uint(fields[0]) == row["step"]
-                    and real(fields[1]) == float(f"{row['time_s']:.9e}")
+                    and real(fields[1]) == row["time_s"]
                     and uint(fields[3]) == sum(layer[2] for layer in row["layers"])
                     and all(math.isfinite(real(v)) for v in fields)
                     and real(fields[2]) >= 0
@@ -960,7 +962,7 @@ def check_streams(
                     and 0 <= uint(fields[8]) < summary["n_sites"],
                     "bad log row",
                 )
-                check_elapsed(real(fields[2]), prior, row)
+                check_elapsed(real(fields[2]), by_step.get(row["step"] - 1, prior), row)
                 events.check_rate(row["proc"], fields)
                 totals[row["step"]] = fields[4]
                 channel = channels[uint(fields[7])]
@@ -1019,7 +1021,7 @@ def check_streams(
 
 def outcome(rows: list[Record], slab: Slab) -> Record:
     target = next(r for r in rows if r["target_s"] == 2)
-    through = [r for r in rows if r["time_s"] <= 2 and (r["target_s"] or 0) <= 2]
+    through = [r for r in rows if clock(r) <= (2, 0) and (r["target_s"] or 0) <= 2]
     native = [r for r in through if r["kind"] in ("zero", "native")]
     thr = (46 * slab.alloy + 99) // 100
     hit = None
@@ -1246,7 +1248,7 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
     rows, native = observations(rep, slab, m, s)
     stop = rows[-1]
     require(
-        m["max_time_s"] <= stop["time_s"]
+        (m["max_time_s"], 0) <= clock(stop)
         and (m["stop_rule"] == "max_time" or s["n_steps"] % m["sample_every"] == 0),
         "incomplete run",
     )
@@ -1254,7 +1256,7 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
         if row["step"] < stop["step"] and (
             m["stop_rule"] == "max_time" or row["step"] % m["sample_every"] == 0
         ):
-            require(row["time_s"] < m["max_time_s"], "continued beyond stopping rule")
+            require(clock(row) < (m["max_time_s"], 0), "continued beyond stopping rule")
     check_streams(rep, slab, m, s, rows, native)
     verified = (
         "temperature_K",

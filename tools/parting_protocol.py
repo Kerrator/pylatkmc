@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import re
+import struct
 import sys
 from collections.abc import Callable, Iterable, Sequence
 from decimal import Decimal
@@ -213,16 +214,70 @@ def parse_ini(path: Path, *, launching: bool = True) -> Ini:
     return ini
 
 
+Clock = tuple[float, float]
+
+
+def clock(row: Record, name: str = "time") -> Clock:
+    high = row[f"{name}_s"]
+    low = row.get(f"{name}_lo_s", 0.0)
+    require(
+        number(high)
+        and type(low) in (float, int)
+        and math.isfinite(low)
+        and float(high) == high
+        and float(low) == low
+        and float(high) + float(low) == high,
+        "invalid compensated clock",
+    )
+    return float(high), float(low)
+
+
+def _rank(value: float) -> int:
+    magnitude = int.from_bytes(struct.pack(">d", abs(value)), "big")
+    return -magnitude if value < 0 else magnitude
+
+
+def _check_gap(start: Clock, end: Clock, steps: int, repeats: int) -> None:
+    if not steps:
+        require(start == end and not repeats, "inconsistent repeated state")
+        return
+    require(end > start, "nonadvancing clock")
+    advances = steps - repeats
+    require(
+        0 <= repeats <= steps
+        and (
+            advances == 0 and _rank(end[1]) - _rank(start[1]) >= steps
+            if start[0] == end[0]
+            else 0 < advances <= _rank(end[0]) - _rank(start[0])
+        ),
+        "insufficient representable clock increments",
+    )
+
+
 def check_bracket(row: Record, final_step: int) -> None:
     """Only targets and pre-event records can predict the next event time."""
-    kind, t, target, nxt = row["kind"], row["time_s"], row["target_s"], row["next_s"]
+    if row.get("schema") == 3:
+        require(
+            {"time_lo_s", "next_lo_s", "high_repeats"} <= row.keys()
+            and ("before_time_s" not in row or "before_time_lo_s" in row),
+            "missing compensated clock evidence",
+        )
+    kind, current, target = row["kind"], clock(row), row["target_s"]
+    nxt = clock(row, "next") if row["next_s"] is not None else None
+    repeats = row.get("high_repeats", 0)
+    require(count(repeats) and repeats <= row["step"], "bad clock repeat count")
+    require(nxt is not None or row.get("next_lo_s") is None, "unexpected next residual")
     if nxt is not None:
-        require(row["step"] < final_step and number(nxt) and t < nxt, "bad next time")
+        require(row["step"] < final_step and current < nxt, "bad next time")
     if kind == "target":
         require(
             number(target)
-            and t <= target
-            and (target < nxt if nxt is not None else t == target and row["step"] == final_step),
+            and current <= (target, 0)
+            and (
+                (target, 0) < nxt
+                if nxt is not None
+                else current == (target, 0) and row["step"] == final_step
+            ),
             "bad target bracket",
         )
     elif kind.startswith("before_"):
@@ -231,41 +286,68 @@ def check_bracket(row: Record, final_step: int) -> None:
         require(target is None and nxt is None, "invalid time fields")
 
 
+def _before_cleanup(row: Record) -> Record:
+    before = clock(row, "before_time")
+    return dict(
+        step=row["step"] - 1,
+        time_s=before[0],
+        time_lo_s=before[1],
+        high_repeats=row.get("high_repeats", 0) - int(before[0] == row["time_s"]),
+        next_s=row["time_s"],
+        next_lo_s=row.get("time_lo_s", 0),
+    )
+
+
 def check_next_time(prev: Record, row: Record) -> None:
-    if row["step"] > prev["step"]:
-        require(row["time_s"] > prev["time_s"], "nonadvancing clock")
-    nxt = prev["next_s"]
-    if nxt is None:
-        return
+    if "before_time_s" in row:
+        require(
+            row["kind"] == "cleanup_hit" and prev["step"] < row["step"],
+            "bad pre-cleanup event time",
+        )
+        before = _before_cleanup(row)
+        check_next_time(prev, before)
+        prev = before
+    start, end = clock(prev), clock(row)
     gap = row["step"] - prev["step"]
-    if gap == 0:
-        require(row["next_s"] == nxt, "inconsistent bracket")
-    elif gap == 1:
-        require(row["time_s"] == nxt, "bad next time")
-    else:
-        require(row["time_s"] > nxt, "next time beyond sample")
+    repeats = row.get("high_repeats", 0) - prev.get("high_repeats", 0)
+    _check_gap(start, end, gap, repeats)
+    if prev["next_s"] is not None:
+        nxt = clock(prev, "next")
+        if not gap:
+            require(row["next_s"] is not None and clock(row, "next") == nxt, "inconsistent bracket")
+            return
+        if gap == 1:
+            require(end == nxt, "bad next time")
+        else:
+            require(end > nxt, "next time beyond sample")
+            _check_gap(nxt, end, gap - 1, repeats - int(start[0] == nxt[0]))
 
 
 def check_stop(rows: list[Record], run: Record) -> None:
     """A bracket fixes the first eligible stop even between native samples."""
-    limit = run.get("max_time_s", 0)
-    if not limit:
+    if not run.get("max_time_s", 0):
         return
+    limit = (run["max_time_s"], 0.0)
     last = rows[-1]
-    require(last["time_s"] >= limit, "trace stopped before time limit")
+    require(clock(last) >= limit, "trace stopped before time limit")
     stride = run.get("sample_every", 1000) if run.get("stop_rule") == "sample_after_max_time" else 1
+    timeline = []
     for row in rows:
-        if row["time_s"] >= limit:
+        if "before_time_s" in row:
+            timeline.append(_before_cleanup(row))
+        timeline.append(row)
+    for row in timeline:
+        if clock(row) >= limit:
             due = ((row["step"] + stride - 1) // stride) * stride
             require(last["step"] <= due, "earlier eligible stop")
-    for row in rows:
-        step, t, nxt = row["step"], row["time_s"], row["next_s"]
+    for row in timeline:
+        step, t = row["step"], clock(row)
+        nxt = clock(row, "next") if row["next_s"] is not None else None
         if t == limit or (t < limit and nxt is not None and nxt >= limit):
             first = step + int(t < limit)
             due = ((first + stride - 1) // stride) * stride
             require(
-                last["step"] == due
-                and (due != first or last["time_s"] == (t if t == limit else nxt)),
+                last["step"] == due and (due != first or clock(last) == (t if t == limit else nxt)),
                 "invalid stop bracket",
             )
 

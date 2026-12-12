@@ -78,25 +78,15 @@ def native_clocks(path: Path, pin: Record, steps: Sequence[int], run: Record) ->
             if last == -1:
                 require(kind == "zero" and step == t == 0, "missing initial trace clock")
             check_bracket(row, steps[-1])
-            if "before_time_s" in row:
-                # A cleanup-only hit includes the otherwise unobserved
-                # state immediately before the initiating event.
-                before = row["before_time_s"]
-                require(
-                    kind == "cleanup_hit"
-                    and number(before)
-                    and last < step
-                    and previous <= before < t
-                    and (last != step - 1 or before == previous),
-                    "bad pre-cleanup event time",
-                )
-                if last < step - 1:
-                    pre = dict(step=step - 1, time_s=before, next_s=t)
-                    check_next_time(timeline[-1], pre)
-                    timeline.append(pre)
             if timeline:
                 check_next_time(timeline[-1], row)
-            timeline.append(dict(step=step, time_s=t, next_s=row["next_s"]))
+            timeline.append(
+                {
+                    key: value
+                    for key, value in row.items()
+                    if key.endswith("_s") or key in ("kind", "step", "high_repeats")
+                }
+            )
             if kind in ("zero", "native"):
                 require(
                     len(clocks) < len(steps)
@@ -182,7 +172,7 @@ def frames(
                 require(t == float(f"{exact:.9e}"), "XYZ clock differs from trace")
                 if limit:
                     if step < steps[-1]:
-                        require(exact < limit, "earlier eligible stop")
+                        require(exact <= limit, "earlier eligible stop")
                     else:
                         require(exact >= limit, "trace stopped before time limit")
             elif limit and step < steps[-1]:

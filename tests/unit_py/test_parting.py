@@ -743,9 +743,11 @@ def test_invalid_stream_and_summary_schema(sample: Path, case: str) -> None:
     obj = read(file)
     if case == "dt":
         log = sample / "pykmc.out"
-        text = log.read_text()
-        assert "7.773877e-01" in text
-        log.write_text(text.replace("7.773877e-01", "9.000000e+05", 1))
+        lines = log.read_text().splitlines()
+        fields = lines[1].split()
+        fields[2] = "9.000000e+05"
+        lines[1] = " ".join(fields)
+        log.write_text("\n".join(lines) + "\n")
     elif case == "aggregate":
         file = sample.parent / "aggregate_summary.json"
         obj = read(file)
@@ -819,6 +821,7 @@ def test_false_cleanup_transition_rejected(cleaned: Path, tmp_path: Path) -> Non
         cleanup_cr=[0] * len(hit["layers"]),
         before_snapshot=pre["snapshot"],
         before_time_s=pre["time_s"],
+        before_time_lo_s=pre["time_lo_s"],
     )
     rows.remove(next(row for row in rows if row["kind"] == "before_crossing"))
     path = reseal(rep, rows)
@@ -1291,10 +1294,72 @@ def test_nonadvancing_clock_fails_closed(sample: Path) -> None:
     for row in rows:
         if row["step"] == second["step"]:
             row["time_s"] = first["time_s"]
+            row["time_lo_s"] = first["time_lo_s"]
     with pytest.raises(ValueError, match="impossible log dt"):
         pa.check_elapsed(wait, first, second)
     path = reseal(sample, rows)
     with pytest.raises(ValueError, match="nonadvancing clock"):
+        pa.execute(path)
+
+
+def test_sub_ulp_target_and_sparse_clock() -> None:
+    wait = 2.0**-60
+    prior = dict(step=8, time_s=2.0, time_lo_s=-wait, high_repeats=0, next_s=2.0, next_lo_s=wait)
+    current = dict(step=9, time_s=2.0, time_lo_s=wait, high_repeats=1, next_s=None)
+    pa.check_bracket(dict(prior, kind="target", target_s=2), 9)
+    pa.check_next_time(prior, current)
+    pa.check_elapsed(2 * wait, prior, current)
+    check_stop([prior, current], dict(max_time_s=2))
+    later = dict(current, step=17, high_repeats=9, time_lo_s=9 * wait)
+    pa.check_next_time(current, later)
+    with pytest.raises(ValueError, match="insufficient representable"):
+        pa.check_next_time(current, dict(later, time_lo_s=math.nextafter(wait, math.inf)))
+    with pytest.raises(ValueError, match="invalid compensated clock"):
+        pa.check_next_time(current, dict(later, time_lo_s=math.ulp(2.0)))
+
+
+@pytest.mark.parametrize("dual", [True, False], ids=["dualulp", "gapulp"])
+def test_impossible_clock_increment(
+    dual: bool, cleaned: Path, stride_eight: Path, tmp_path: Path
+) -> None:
+    root = shutil.copytree(cleaned if dual else stride_eight, tmp_path / "probe")
+    rep = root / "test/replica_0000"
+    rows = read_rows(rep)
+    native = [row for row in rows if row["kind"] == "native"]
+    index = 4 if dual else 1
+    prior, current = native[index - 1 : index + 1]
+    assert (prior["step"], current["step"]) == ((4, 5) if dual else (8, 16))
+    forged = math.nextafter(prior["time_s"], math.inf)
+    original = current["time_s"]
+    current.update(time_s=forged, time_lo_s=0)
+    counters = rep / "event_counts.csv"
+    lines = counters.read_text().splitlines()
+    record = lines[index + 1].split(",")
+    record[1] = record[3] = str(forged)
+    lines[index + 1] = ",".join(record)
+    counters.write_text("\n".join(lines) + "\n")
+    if dual:
+        log = rep / "pykmc.out"
+        lines = log.read_text().splitlines()
+        fields = lines[5].split()
+        wait = -math.log(math.nextafter(1.0, 0.0)) / float(fields[4])
+        assert 0 < wait < math.ulp(prior["time_s"]) / 2
+        fields[1:3] = [str(forged), f"{wait:.17g}"]
+        lines[5] = " ".join(fields)
+        fields = lines[6].split()
+        fields[2] = str(native[5]["time_s"] - forged)
+        lines[6] = " ".join(fields)
+        log.write_text("\n".join(lines) + "\n")
+        xyz = rep / "trajkmc.xyz"
+        assert f"time={original:.9e} step=5 " in xyz.read_text()
+        xyz.write_text(
+            xyz.read_text().replace(f"time={original:.9e} step=5 ", f"time={forged:.9e} step=5 ")
+        )
+    path = reseal(rep, rows)
+    with pytest.raises(
+        ValueError,
+        match="impossible log dt" if dual else "insufficient representable clock increments",
+    ):
         pa.execute(path)
 
 

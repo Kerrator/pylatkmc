@@ -120,8 +120,19 @@ models. Both summaries carry `parting_schema=3`. They print temperature to
 three decimal places. The manifest preserves the full parsed value.
 `parting.jsonl` schema 3 holds one record per checkpoint. Steps count accepted
 events. Sites and planes are zero-based, while XYZ IDs are site plus one.
-`time_s` is the state clock. `target_s` is present for targets and `next_s`
-is the accepted next event time for pre-event records, null at a terminal tie.
+The state clock is the normalized pair (`time_s`, `time_lo_s`). Compare
+both words lexicographically, not their binary64 sum. A target is
+(`target_s`, 0); (`next_s`, `next_lo_s`) is the accepted next event clock
+for pre-event records, both null at a terminal tie. `high_repeats` counts
+accepted steps whose high word did not change. Across a sparse interval
+the other steps each require a distinct high-word increment; if the high
+word never changes, each step requires a distinct low-word increment.
+Schema-3 batch validation now requires this evidence, so older traces
+must be checked with their matching tool revision. The packed stream is
+unchanged: its clock is in the JSONL index, not the occupancy bytes.
+`pykmc.out` prints the high word and wait with 17 significant digits,
+enough to replay a single draw exactly. XYZ and summary times are rounded
+views, not evidence of a tie.
 Channel totals use the generated process dictionary. Each row of `layers`
 is ordered from the bottom up, with the following integer columns.
 
@@ -166,7 +177,7 @@ bits must be zero. A 24 × 24 × 31 slab has 17,856 sites. Each record is
 
 A cleanup-only hit is discovered after removal. Its row also indexes the
 pre-event occupancy as `before_snapshot` immediately after the post-event
-bytes, at step minus one and `before_time_s`. The runtime reconstructs it
+bytes, at step minus one and (`before_time_s`, `before_time_lo_s`). The runtime reconstructs it
 from a journal of site writes on scheduled cleanup steps. Ordinary crossings
 and bottom attacks use separate pre-event and post-event rows.
 
@@ -248,7 +259,10 @@ rebuilds bath and solid connectivity, and checks all plane counts, access,
 breakup, event brackets, action budgets and cross-plane traffic. For each
 species it matches departures to arrivals and loss planes. In doubled FCC
 coordinates the minimum cost cannot exceed exchanges plus twice the hops
-minus the absolute signed hop displacement. It checks
+minus the absolute signed hop displacement. A second assignment charges
+unit moves using the maximum of dz, (dx+dy)/2 and (max(dx,dy)+dz)/2.
+When the final action can be undone, both the whole interval and the
+prefix excluding that action must fit their respective budgets. It checks
 process eligibility against each recorded attack and crossing pre-state.
 The first eligible stop must follow the time bracket, including when the
 stop rule waits for the next sample. Sparse snapshots cannot establish

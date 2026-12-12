@@ -411,10 +411,15 @@ end of the run integrates this displacement squared.
 
 ### 7.8 — Tick
 
-```c
-ctx->st->time_s += dt;
-ctx->st->step   += 1;
-```
+The state clock is a normalized pair of binary64 values, `time_s` and
+`time_lo_s`. For every draw, TwoSum splits the high word plus the wait
+into its rounded sum and exact residual. Add the prior low word to that
+residual and renormalize with a second TwoSum. Compare both words in
+order, including for stop limits and observation targets. This requires
+round-to-nearest binary64 arithmetic without reassociation. Never force
+a minimum tick: a nonpositive wait, overflow or a pair that fails to
+advance returns `-ERANGE` before apply. Only an accepted draw publishes
+the candidate pair and increments the step, including any redraw waits.
 
 Back in `kmc_run`: if detached removal is on, it runs now (7.9). Then,
 if `step % cfg->sample_every == 0`, write the trajectory frame
