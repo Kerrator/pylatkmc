@@ -20,7 +20,15 @@ from tools import parting_run
 from tools import strict_parting as strict
 from tools.kmcfmt import INITCONFIG_MAGIC, write_header
 from tools.parting_events import Events, dissolution_ceiling, event_rate, partner
-from tools.parting_protocol import Record, check_stop, decode, read, sha
+from tools.parting_protocol import (
+    Record,
+    check_bracket,
+    check_next_time,
+    check_stop,
+    decode,
+    read,
+    sha,
+)
 from tools.parting_transport import exchange_cost
 from tools.slab_substrate_patch import CR, NI, Slab, patch
 
@@ -1306,16 +1314,16 @@ def test_sub_ulp_target_and_sparse_clock() -> None:
     wait = 2.0**-60
     prior = dict(step=8, time_s=2.0, time_lo_s=-wait, high_repeats=0, next_s=2.0, next_lo_s=wait)
     current = dict(step=9, time_s=2.0, time_lo_s=wait, high_repeats=1, next_s=None)
-    pa.check_bracket(dict(prior, kind="target", target_s=2), 9)
-    pa.check_next_time(prior, current)
+    check_bracket(dict(prior, kind="target", target_s=2), 9)
+    check_next_time(prior, current)
     pa.check_elapsed(2 * wait, prior, current)
     check_stop([prior, current], dict(max_time_s=2))
     later = dict(current, step=17, high_repeats=9, time_lo_s=9 * wait)
-    pa.check_next_time(current, later)
+    check_next_time(current, later)
     with pytest.raises(ValueError, match="insufficient representable"):
-        pa.check_next_time(current, dict(later, time_lo_s=math.nextafter(wait, math.inf)))
+        check_next_time(current, dict(later, time_lo_s=math.nextafter(wait, math.inf)))
     with pytest.raises(ValueError, match="invalid compensated clock"):
-        pa.check_next_time(current, dict(later, time_lo_s=math.ulp(2.0)))
+        check_next_time(current, dict(later, time_lo_s=math.ulp(2.0)))
 
 
 @pytest.mark.parametrize("dual", [True, False], ids=["dualulp", "gapulp"])
