@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef __APPLE__
@@ -16,6 +17,18 @@
 #include "kmcfmt.h"
 #include "kmc.h"
 #include "proclist.h"
+
+int parting_snapshot_hash(const unsigned char *data, size_t n, char hex[65])
+{
+    unsigned char hash[32];
+#ifdef __APPLE__
+    if (!CC_SHA256(data, (CC_LONG)n, hash)) return -EIO;
+#else
+    if (!EVP_Digest(data, n, hash, NULL, EVP_sha256(), NULL)) return -EIO;
+#endif
+    for (int i = 0; i < 32; ++i) snprintf(hex + 2*i, 3, "%02x", hash[i]);
+    return 0;
+}
 
 static int digest(const char *path, char hex[65], uint64_t *size)
 {
@@ -98,9 +111,12 @@ int parting_manifest(const PartingIdentity *id, const InputConfig *cfg, const ch
     uint64_t size;
     snprintf(tmp, sizeof tmp, "%s/manifest.json.tmp", dir);
     snprintf(dest, sizeof dest, "%s/manifest.json", dir);
+    const char *launch = getenv("PYLATKMC_LAUNCH_ID");
+    if (launch && (strlen(launch) != 32 || strspn(launch, "0123456789abcdef") != 32))
+        return -EINVAL;
     FILE *fp = fopen(tmp, "wx");
     if (!fp) return -EIO;
-    fprintf(fp, "{\"schema\":2,\"model\":\"%s\",\"commit\":\"%s\",\"rank\":%d,"
+    fprintf(fp, "{\"schema\":3,\"model\":\"%s\",\"commit\":\"%s\",\"rank\":%d,"
                 "\"rng\":\"xoshiro256++\",\"base_seed\":%" PRIu64 ",\"slab_seed\":%lld,"
                 "\"binary_sha256\":\"%s\",\"input_sha256\":\"%s\",\"slab_sha256\":\"%s\","
                 "\"shape\":[%lld,%lld,%lld],\"n_alloy\":%lld,\"alloy\":{\"Ni\":%d,\"Cr\":%d},"
@@ -112,6 +128,7 @@ int parting_manifest(const PartingIdentity *id, const InputConfig *cfg, const ch
             cfg->frozen_base ? "frozen" : "legacy", cfg->write_log, cfg->write_xyz,
             cfg->temperature_K, cfg->overpotential_phi_eV, cfg->sample_every,
             cfg->max_steps, cfg->max_time_s, run_rc);
+    fprintf(fp, "\"launch_id\":\"%s\",\"snapshots\":%d,", launch ? launch : "", cfg->snapshots);
     fprintf(fp, "\"detached_removal_every\":%" PRIu64 ",\"max_dissolution_events\":%" PRIu64 ","
                 "\"vacancy_capacity\":%d,\"dissolution_prefactor_Hz\":%.17g,"
                 "\"effective_prefactor_Hz\":%.17g,\"stop_rule\":\"%s\",",
@@ -138,6 +155,7 @@ int parting_manifest(const PartingIdentity *id, const InputConfig *cfg, const ch
         fprintf(fp, "%s%.17g", i ? "," : "", cfg->targets[i]);
     fputs("],\"files\":{", fp);
     const char *names[] = {"summary.json", "parting.jsonl", "event_counts.csv",
+                           cfg->snapshots ? "snapshots.bin" : NULL,
                            cfg->write_log ? "pykmc.out" : NULL,
                            cfg->write_xyz ? "trajkmc.xyz" : NULL};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {

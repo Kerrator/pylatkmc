@@ -109,12 +109,14 @@ static int set_key(InputConfig *cfg, const char *section, const char *key, const
         }
     }
     else if (!strcmp(qual, "run.write_xyz") || !strcmp(qual, "run.write_log") ||
-             !strcmp(qual, "physics.frozen_base") || !strcmp(qual, "observe.parting")) {
+             !strcmp(qual, "physics.frozen_base") || !strcmp(qual, "observe.parting") ||
+             !strcmp(qual, "observe.snapshots")) {
         if (strcmp(val, "0") && strcmp(val, "1")) return -EINVAL;
         int on = *val == '1';
         if (!strcmp(qual, "run.write_xyz")) cfg->write_xyz = on;
         else if (!strcmp(qual, "run.write_log")) cfg->write_log = on;
         else if (!strcmp(qual, "physics.frozen_base")) cfg->frozen_base = on;
+        else if (!strcmp(qual, "observe.snapshots")) cfg->snapshots = on;
         else cfg->parting = on;
     }
     else if (strcmp(qual, "observe.event_counts") == 0) {
@@ -144,7 +146,7 @@ static int set_key(InputConfig *cfg, const char *section, const char *key, const
     else if (strcmp(section, "observe") == 0) {
         /* A misspelt [observe] key would leave its stream off without a word. */
         fprintf(stderr, "input_config_load: unknown key '%s' (the [observe] keys are "
-                        "event_counts, parting, targets_s, fixed_clock_count and fixed_clock_hz)\n", qual);
+                        "event_counts, parting, snapshots, targets_s, fixed_clock_count and fixed_clock_hz)\n", qual);
         return -EINVAL;
     }
 #endif
@@ -266,7 +268,7 @@ int input_config_load(InputConfig *out, const char *path)
     fclose(fp);
 
 #ifdef PYLATKMC_OBSERVE
-    if (out->n_targets && !out->parting) return -EINVAL;
+    if ((out->n_targets || out->snapshots) && !out->parting) return -EINVAL;
     if (out->parting) {
         if (!out->n_targets) out->targets[out->n_targets++] = 2.0;
         if (!out->sample_every || out->observe_fixed_clock_count) return -EINVAL;

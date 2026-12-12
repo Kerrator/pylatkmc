@@ -11,6 +11,19 @@
 
 static const char INITCONFIG_MAGIC[8] = { 'K','M','C','I','C','v','0','1' };
 
+#ifdef PYLATKMC_OBSERVE
+/* Validate both graphs before any offset is used as an index. */
+static int valid_csr(const int32_t *offset, const int32_t *index, int32_t n, int32_t m)
+{
+    if (offset[0] != 0 || offset[n] != m) return 0;
+    for (int32_t s = 0; s < n; ++s)
+        if (offset[s] > offset[s+1] || offset[s+1] > m) return 0;
+    for (int32_t j = 0; j < m; ++j)
+        if (index[j] < 0 || index[j] >= n) return 0;
+    return 1;
+}
+#endif
+
 /* Payload layout (see tools/build_initial_config.py):
  *   u32        payload_version
  *   f32[N*3]   positions
@@ -65,6 +78,16 @@ int initconfig_load(const char *path, Lattice *lat_out, State *st_out,
         cell_d[2] = 2.0 * nn_dist_d;
     }
 
+#ifdef PYLATKMC_OBSERVE
+    if (version_ll != 1 || n_sites_ll <= 0 || n_sites_ll > INT32_MAX ||
+        n_layers_ll <= 0 || n_layers_ll > INT32_MAX ||
+        nn1_count_ll < 0 || nn1_count_ll > INT32_MAX ||
+        nn2_count_ll < 0 || nn2_count_ll > INT32_MAX ||
+        map.header_len % 4 || map.payload_len !=
+        12ULL + 23ULL * n_sites_ll + 5ULL * (nn1_count_ll + nn2_count_ll)) {
+        kmcfmt_unmap(&map); return -EPROTO;
+    }
+#endif
     (void)version_ll;  /* reserved for future format migrations */
 
     int32_t N   = (int32_t)n_sites_ll;
@@ -98,6 +121,12 @@ int initconfig_load(const char *path, Lattice *lat_out, State *st_out,
         return -EPROTO;
     }
 
+#ifdef PYLATKMC_OBSERVE
+    if (memcmp(pl, "\1\0\0\0", 4) || !valid_csr(nn1_offsets, nn1_indices, N, M1) ||
+        !valid_csr(nn2_offsets, nn2_indices, N, M2)) {
+        kmcfmt_unmap(&map); return -EPROTO;
+    }
+#endif
     /* Sanity-check CSR. */
     if (nn1_offsets[N] != M1 || nn2_offsets[N] != M2) {
         fprintf(stderr, "initconfig_load: CSR offset/count mismatch "

@@ -20,6 +20,12 @@ static void print_usage(const char *argv0) {
 }
 
 int main(int argc, char **argv) {
+#if defined(PYLATKMC_OBSERVE) && defined(PYLATKMC_INCREMENTAL)
+    if (argc == 2 && !strcmp(argv[1], "--parting-identity")) {
+        replica_print_identity();
+        return 0;
+    }
+#endif
     MPI_Init(&argc, &argv);
 
     int rank = 0, nranks = 1;

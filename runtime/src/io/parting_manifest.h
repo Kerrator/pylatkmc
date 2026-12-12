@@ -9,6 +9,7 @@ typedef struct {
     int ni, cr, ready, vacancy_capacity;
     double prefactor;
 } PartingIdentity;
+int parting_snapshot_hash(const unsigned char *, size_t, char hex[65]);
 int parting_identify(PartingIdentity *, const InputConfig *, const Lattice *, const State *);
 int parting_manifest(const PartingIdentity *, const InputConfig *, const char *dir,
                      int rank, int run_rc, const char *commit);

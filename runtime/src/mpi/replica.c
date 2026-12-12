@@ -37,6 +37,13 @@
 #define PYLATKMC_REBUILD_MODE "incremental"
 #endif
 
+#ifdef PYLATKMC_OBSERVE
+void replica_print_identity(void)
+{
+    printf("%s %s %s\n", PARTING_MODEL, PYLATKMC_BUILD_HASH, PYLATKMC_REBUILD_MODE);
+}
+#endif
+
 static void write_rebuild_metadata(FILE *fp)
 {
     fprintf(fp, ",\n  \"rebuild_mode\": \"" PYLATKMC_REBUILD_MODE "\",\n"
@@ -156,7 +163,7 @@ static int write_per_rank_summary(const char *path, const ReplicaContext *rep,
      * byte-identical to a build without PYLATKMC_OBSERVE. */
     if (cfg->stop_rule == KMC_STOP_SAMPLE_AFTER_MAX_TIME)
         fputs("  \"stop_rule\": \"sample_after_max_time\",\n", fp);
-    if (cfg->parting) fputs("  \"parting_schema\": 2,\n", fp);
+    if (cfg->parting) fputs("  \"parting_schema\": 3,\n", fp);
     observe_write_summary(obs, fp);
 #endif
     fprintf(fp,
@@ -503,7 +510,7 @@ int replica_aggregate(ReplicaContext *rep, const InputConfig *cfg)
         fprintf(fp, "  \"total_detached_removed\": %llu,\n", total_detached);
 
 #ifdef PYLATKMC_OBSERVE
-    if (cfg->parting) fputs("  \"parting_schema\": 2,\n", fp);
+    if (cfg->parting) fputs("  \"parting_schema\": 3,\n", fp);
 #endif
     fputs("  \"replicas\": [\n", fp);
     for (int i = 0; i < N; ++i) {

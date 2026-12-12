@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "events_base.h"
+#include "parting_manifest.h"
 
 typedef struct {
     int ni, cr, initial_cr;
@@ -21,7 +22,12 @@ struct Parting {
     const Lattice *lat;
     const InputConfig *cfg;
     Observe *obs;
-    FILE *fp;
+    FILE *fp, *snapshots;
+    unsigned char *packed;
+    uint64_t offset;
+    StateAction *undo;
+    size_t used;
+    double before_time;
     Layer *layers;
     int *queue;
     uint8_t *seen;
@@ -67,6 +73,31 @@ static int depleted(const Layer *l, int delta)
     return l->initial_cr && 4LL * (l->cr + delta) <= 3LL * l->initial_cr;
 }
 
+/* Little-endian pairs: 00 vacancy, 01 Ni, 10 Cr. The containing
+ * checkpoint supplies the index's kind, step and full-precision time. */
+static void snapshot(Parting *p, const uint8_t *species, const char *key)
+{
+    size_t n = ((size_t)p->lat->n_sites + 3) / 4;
+    memset(p->packed, 0, n);
+    for (int i = 0; i < p->lat->n_sites; ++i) {
+        int sp = species[i];
+        if (sp != SP_VACANT && sp != SP_NI && sp != SP_CR) {
+            p->failed = -EINVAL;
+            return;
+        }
+        unsigned code = sp == SP_CR ? 2 : sp == SP_NI;
+        p->packed[i / 4] |= code << (2 * (i % 4));
+    }
+    char hex[65];
+    if (parting_snapshot_hash(p->packed, n, hex) ||
+        fwrite(p->packed, 1, n, p->snapshots) != n) {
+        p->failed = -EIO;
+        return;
+    }
+    fprintf(p->fp, ",\"%s\":{\"offset\":%" PRIu64 ",\"sha256\":\"%s\"}", key, p->offset, hex);
+    p->offset += n;
+}
+
 /* Zero target/next denotes "not applicable" internally. Output null for both. */
 static void checkpoint(Parting *p, const State *st, const char *kind,
                        double target, double next, int attack)
@@ -86,11 +117,26 @@ static void checkpoint(Parting *p, const State *st, const char *kind,
             wet |= p->seen[lat->nn1_indices[j]];
     flood(p, st, 0);
 
-    fprintf(fp, "{\"schema\":2,\"kind\":\"%s\",\"step\":%" PRIu64 ",\"time_s\":%.17g,\"target_s\":",
+    fprintf(fp, "{\"schema\":3,\"kind\":\"%s\",\"step\":%" PRIu64 ",\"time_s\":%.17g,\"target_s\":",
             kind, st->step, st->time_s);
     if (target) fprintf(fp, "%.17g", target); else fputs("null", fp);
     fputs(",\"next_s\":", fp);
     if (next) fprintf(fp, "%.17g", next); else fputs("null", fp);
+    if (p->snapshots) {
+        snapshot(p, st->species, "snapshot");
+        /* Cleanup can create a hit that the event alone did not predict.
+         * Recover its pre-event state in the spent flood buffer. No
+         * scan or packed copy is needed on non-crossing cleanup steps. */
+        if (!strcmp(kind, "cleanup_hit")) {
+            memcpy(p->seen, st->species, lat->n_sites);
+            for (size_t j = p->used; j > 0; --j) {
+                StateAction a = p->undo[j-1];
+                p->seen[a.site] = a.before;
+            }
+            fprintf(fp, ",\"before_time_s\":%.17g", p->before_time);
+            snapshot(p, p->seen, "before_snapshot");
+        }
+    }
     if (!strncmp(kind, "cleanup_", 8)) {
         fputs(",\"cleanup_cr\":[", fp);
         for (int z = 0; z < lat->n_layers; ++z) {
@@ -127,6 +173,8 @@ static void checkpoint(Parting *p, const State *st, const char *kind,
 
 static void release(Parting *p)
 {
+    free(p->undo);
+    free(p->packed);
     free(p->queue);
     free(p->seen);
     free(p->layers);
@@ -171,6 +219,19 @@ int parting_open(State *st, const Lattice *lat, const InputConfig *cfg,
     if (snprintf(path, sizeof path, "%s/parting.jsonl", dir) >= (int)sizeof path) goto invalid;
     p->fp = fopen(path, "wx");
     if (!p->fp) { release(p); return -EIO; }
+    if (cfg->snapshots) {
+        if (cfg->detached_removal_every)
+            p->undo = calloc((size_t)lat->n_sites * 2, sizeof *p->undo);
+        p->packed = malloc(((size_t)lat->n_sites + 3) / 4);
+        snprintf(path, sizeof path, "%s/snapshots.bin", dir);
+        p->snapshots = fopen(path, "wbx");
+        if (!p->packed || !p->snapshots || (cfg->detached_removal_every && !p->undo)) {
+            if (p->snapshots) fclose(p->snapshots);
+            fclose(p->fp);
+            release(p);
+            return -EIO;
+        }
+    }
     st->parting = p;
     checkpoint(p, st, "zero", 0, 0, 0);
     return p->failed;
@@ -224,6 +285,18 @@ void parting_actions(Parting *p, const State *st, const StateAction *actions, in
                     p->lat->layer_index[p->site] == 2 &&
                     !(p->bottom_wet && p->bottom_attached);
         if (p->bottom) checkpoint(p, st, "before_bottom", 0, p->next, 1);
+    }
+    if (p->undo && (st->step + event) % p->cfg->detached_removal_every == 0) {
+        if (event) {
+            p->used = 0;
+            p->before_time = st->time_s;
+        }
+        if (p->used + n > (size_t)p->lat->n_sites * 2) {
+            p->failed = -EOVERFLOW;
+            return;
+        }
+        memcpy(p->undo + p->used, actions, (size_t)n * sizeof *actions);
+        p->used += n;
     }
     int was_blocked = p->blocked;
     for (int i = 0; i < n; ++i) update(p, &actions[i], 1);
@@ -283,6 +356,7 @@ int parting_close(State *st, int run_rc)
         checkpoint(p, st, "target", p->cfg->targets[p->next_target++], 0, 0);
     checkpoint(p, st, "stop", 0, 0, 0);
     int rc = p->failed;
+    if (p->snapshots && fclose(p->snapshots)) rc = -EIO;
     if (fclose(p->fp)) rc = -EIO;
     if (!rc && !run_rc && p->next_target != p->cfg->n_targets) {
         fprintf(stderr, "parting: stop before target %.17g s\n", p->cfg->targets[p->next_target]);

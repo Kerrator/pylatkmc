@@ -26,6 +26,10 @@ typedef struct {
     ReplicaStats   stats;
 } ReplicaContext;
 
+#if defined(PYLATKMC_OBSERVE) && defined(PYLATKMC_INCREMENTAL)
+void replica_print_identity(void);
+#endif
+
 /* Creates the output folders and deletes the summaries an earlier run left there
  * (this rank's; on rank 0 also the aggregate). */
 int replica_init(ReplicaContext *rep, const InputConfig *cfg, int rank, int nranks);
