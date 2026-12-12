@@ -143,7 +143,9 @@ def test_dissolution_fires_and_creates_vacancy(demo_binary: Path, tmp_path: Path
     assert summary["n_vac"] >= 1, "dissolution should leave at least one vacancy"
 
 
-@pytest.mark.parametrize(("temperature", "steps"), [(500.0, 1), (623.0, 50)])
+# At 500 K and zero bias, short waits after the first event can leave the clock's
+# high word unchanged. Exercise those later draws as well as the first rate.
+@pytest.mark.parametrize(("temperature", "steps"), [(500.0, 1), (500.0, 50), (623.0, 50)])
 def test_overpotential_scales_first_rate(
     demo_binary: Path, tmp_path: Path, temperature: float, steps: int
 ) -> None:

@@ -65,9 +65,9 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #   dcb3aed  lost native output and a lost summary.json are -EIO in every
 #            build (xyz_writer.c, pykmc_out.c, kmc.c, replica.c).
 #   37720a8  pykmc.out's k_event is the selection rate, override included
-#            (kmc.c). The commits after it change only OBSERVE-only code,
-#            Python and fixtures, so the off-build is that program.
+#            (kmc.c).
 #   57cf96c  Integer process tickets and a strictly advancing event clock.
+#   d1384b0  TwoSum accumulates each draw in a compensated event clock.
 OFF_BASE: str | None = "d1384b06bdf96cd3b14e12cadcbf13348e43cde3"
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 
