@@ -53,6 +53,11 @@ typedef struct State {
      * that an event was rejected. Appended at the END, after the incremental
      * field too, so every ctypes prefix mirror stays valid in both builds. */
     int32_t   last_apply_rc;
+#ifdef PYLATKMC_OBSERVE
+    int frozen_base;
+    uint32_t *probe_writes;   /* setup only, on a synthetic coordinate row */
+    struct Parting *parting;  /* per-replica action ledger, NULL when disabled */
+#endif
 } State;
 
 int  state_alloc(State *st, int32_t n_sites, int32_t n_vac_max);

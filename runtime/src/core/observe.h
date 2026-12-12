@@ -56,6 +56,7 @@ typedef struct {
     uint64_t    fixed_clock_count;  /* 0 = no fixed-clock snapshots */
     double      fixed_clock_hz;     /* required > 0 when fixed_clock_count > 0 */
     double      temperature_K;      /* fixed_clock.xyz header */
+    int suppress_xyz;               /* also suppress fixed_clock.xyz */
 } ObserveConfig;
 
 /* Opens the enabled streams and writes their headers. With nothing enabled,
@@ -85,7 +86,9 @@ int  observe_sample(Observe *obs, const State *st);
  * counts stay readable for observe_write_summary. NULL obs: no-op. */
 int  observe_close(Observe *obs, const State *st);
 
-/* Writes the summary.json member `  "observe": {...},\n`. */
+/* Writes just the members of the channel_counts object. */
+void observe_write_channels(const Observe *obs, FILE *fp);
+/* Writes the observe member of summary.json. */
 void observe_write_summary(const Observe *obs, FILE *fp);
 
 /* Sum of all channel counts (== successful steps observed). */

@@ -36,6 +36,9 @@ int main(int argc, char **argv) {
     int rc = 0;
     if (argc >= 2) {
         rc = input_config_load(&cfg, argv[1]);
+#ifdef PYLATKMC_OBSERVE
+        cfg.binary_path = argv[0];
+#endif
         if (rc != 0) {
             fprintf(stderr, "[rank %d] input_config_load failed: %d\n", rank, rc);
         } else {

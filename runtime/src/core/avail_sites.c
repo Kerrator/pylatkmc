@@ -12,11 +12,14 @@
  *    kmos has those in a sibling `accum_rates[]` array. Same data,
  *    one struct.
  *
- * No internal allocations after avail_sites_alloc. All the per-step
+ * No internal allocations after setup. All the per-step
  * book-keeping is in-place pointer arithmetic.
  */
 
 #include "avail_sites.h"
+#ifdef PYLATKMC_OBSERVE
+#include "proclist.h"
+#endif
 
 #include <assert.h>
 #include <errno.h>
@@ -46,6 +49,11 @@ struct AvailSites {
     /* Per-proc cumulative running sum of rates[j] * n_sites_per_proc[j].
      * Populated by avail_sites_refresh_cum_rates. */
     double  *cum_rates;
+
+#ifdef PYLATKMC_OBSERVE
+    uint32_t *writes;   /* neighbour codes written by each process */
+    uint32_t *frozen;   /* neighbour codes reaching z < 2 from each anchor */
+#endif
 
 #ifdef PYLATKMC_INCREMENTAL
     /* Per-site index: [n_sites * AVAIL_SITES_MAX_PER_SITE] and [n_sites]. */
@@ -109,6 +117,10 @@ void avail_sites_free(AvailSites *as)
     free(as->n_sites_per_proc);
     free(as->rates);
     free(as->cum_rates);
+#ifdef PYLATKMC_OBSERVE
+    free(as->writes);
+    free(as->frozen);
+#endif
 #ifdef PYLATKMC_INCREMENTAL
     free(as->site_procs);
     free(as->n_at_site);
@@ -147,11 +159,44 @@ void avail_sites_clear(AvailSites *as)
     }
 }
 
+#ifdef PYLATKMC_OBSERVE
+int avail_sites_freeze_base(AvailSites *as, const Lattice *lat)
+{
+    _Static_assert(N_NEIGHBOUR_CODES <= 32, "widen the write mask");
+    if (lat->n_layers < 3 || as->n_procs != pylatkmc_n_procs) return -EINVAL;
+    as->writes = calloc(as->n_procs, sizeof *as->writes);
+    as->frozen = calloc(as->n_sites, sizeof *as->frozen);
+    if (!as->writes || !as->frozen) return -ENOMEM;
+
+    /* Reuse the generated action lists. No process numbering, direction
+     * assumptions or special cases for swaps and multi-site events. */
+    int32_t row[N_NEIGHBOUR_CODES];
+    for (int c = 0; c < N_NEIGHBOUR_CODES; ++c) row[c] = c;
+    Lattice identity = {.coord_table = row};
+    for (int p = 0; p < as->n_procs; ++p) {
+        State probe = {.probe_writes = &as->writes[p]};
+        pylatkmc_apply_table[p](&probe, &identity, 0);
+        if (!as->writes[p]) return -EINVAL;
+    }
+    for (int s = 0; s < as->n_sites; ++s) {
+        for (int c = 0; c < N_NEIGHBOUR_CODES; ++c) {
+            int t = lattice_coord_at(lat, s, (NeighbourCode)c);
+            if (t >= 0 && t < lat->n_sites && lat->layer_index[t] < 2)
+                as->frozen[s] |= UINT32_C(1) << c;
+        }
+    }
+    return 0;
+}
+#endif
+
 void avail_sites_add(AvailSites *as, int32_t proc, int32_t site)
 {
     if (!as || proc < 0 || proc >= as->n_procs) return;
     if (site < 0 || site >= as->n_sites) return;
 
+#ifdef PYLATKMC_OBSERVE
+    if (as->frozen && (as->frozen[site] & as->writes[proc])) return;
+#endif
     /* It's a programming error to add a pair that's already enrolled; assert
      * in debug builds, no-op in release for safety. */
     assert(as->slot_of[pair_idx(as, proc, site)] == -1

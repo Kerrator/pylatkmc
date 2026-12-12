@@ -92,6 +92,31 @@ static int set_key(InputConfig *cfg, const char *section, const char *key, const
     else if (strcmp(qual, "validation.rng_replay_path") == 0)
         snprintf(cfg->rng_replay_path, sizeof cfg->rng_replay_path, "%s", val);
 #ifdef PYLATKMC_OBSERVE
+    else if (strcmp(qual, "observe.targets_s") == 0) {
+        if (cfg->n_targets) return -EINVAL;
+        for (;;) {
+            char *end;
+            double previous = cfg->n_targets ? cfg->targets[cfg->n_targets-1] : 0;
+            errno = 0;
+            double t = strtod(val, &end);
+            if (end == val || errno || !isfinite(t) || t <= previous || cfg->n_targets == 256)
+                return -EINVAL;
+            cfg->targets[cfg->n_targets++] = t;
+            while (isspace((unsigned char)*end)) ++end;
+            if (!*end) break;
+            if (*end != ',') return -EINVAL;
+            val = end + 1;
+        }
+    }
+    else if (!strcmp(qual, "run.write_xyz") || !strcmp(qual, "run.write_log") ||
+             !strcmp(qual, "physics.frozen_base") || !strcmp(qual, "observe.parting")) {
+        if (strcmp(val, "0") && strcmp(val, "1")) return -EINVAL;
+        int on = *val == '1';
+        if (!strcmp(qual, "run.write_xyz")) cfg->write_xyz = on;
+        else if (!strcmp(qual, "run.write_log")) cfg->write_log = on;
+        else if (!strcmp(qual, "physics.frozen_base")) cfg->frozen_base = on;
+        else cfg->parting = on;
+    }
     else if (strcmp(qual, "observe.event_counts") == 0) {
         uint64_t v = 0;
         if (parse_u64_strict(qual, val, &v) != 0) return -EINVAL;
@@ -119,7 +144,7 @@ static int set_key(InputConfig *cfg, const char *section, const char *key, const
     else if (strcmp(section, "observe") == 0) {
         /* A misspelt [observe] key would leave its stream off without a word. */
         fprintf(stderr, "input_config_load: unknown key '%s' (the [observe] keys are "
-                        "event_counts, fixed_clock_count and fixed_clock_hz)\n", qual);
+                        "event_counts, parting, targets_s, fixed_clock_count and fixed_clock_hz)\n", qual);
         return -EINVAL;
     }
 #endif
@@ -156,6 +181,10 @@ int input_config_load(InputConfig *out, const char *path)
     out->sample_every    = 1000ULL;
     out->summary_every   = 0ULL;
     out->base_seed       = 42ULL;
+#ifdef PYLATKMC_OBSERVE
+    out->write_xyz = out->write_log = 1;
+    out->input_path = path;
+#endif
     out->temperature_K   = 500.0;
     snprintf(out->output_root, sizeof out->output_root, "%s", "./output");
 
@@ -166,10 +195,17 @@ int input_config_load(InputConfig *out, const char *path)
     }
 
     char section[64] = {0};
+#ifdef PYLATKMC_OBSERVE
+    char line[8192];
+#else
     char line[1024];
+#endif
     int  lineno = 0;
     while (fgets(line, sizeof line, fp)) {
         lineno++;
+#ifdef PYLATKMC_OBSERVE
+        if (!strchr(line, '\n') && !feof(fp)) { fclose(fp); return -EINVAL; }
+#endif
         strip_inline_comment(line);
         char *s = lstrip(line);
         rstrip(s);
@@ -229,6 +265,13 @@ int input_config_load(InputConfig *out, const char *path)
     }
     fclose(fp);
 
+#ifdef PYLATKMC_OBSERVE
+    if (out->n_targets && !out->parting) return -EINVAL;
+    if (out->parting) {
+        if (!out->n_targets) out->targets[out->n_targets++] = 2.0;
+        if (!out->sample_every || out->observe_fixed_clock_count) return -EINVAL;
+    }
+#endif
     /* Resolve relative paths against the input file's directory. */
     char ini_dir[512];
     snprintf(ini_dir, sizeof ini_dir, "%s", path);

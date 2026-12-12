@@ -75,6 +75,9 @@
 #include "../io/xyz_writer.h"
 #include "../io/pykmc_out.h"
 #include "detach.h"
+#ifdef PYLATKMC_OBSERVE
+#include "parting.h"
+#endif
 
 /* The generated proclist.h declares apply_table, rate_table, touchup_a,
  * pylatkmc_n_procs, etc. */
@@ -230,6 +233,9 @@ int kmc_step_once(KmcContext *ctx,
 #ifdef PYLATKMC_OBSERVE
         /* Stages the pre-event state for fixed-clock snapshots due before this
          * draw's time; they are written only once a draw is accepted. */
+        if (ctx->st->parting)
+            parting_selection(ctx->st->parting, ctx->st->time_s + dt, proc, site,
+                              pylatkmc_rate_table[proc].is_electrochemical);
         rc = observe_before_event(ctx->obs, ctx->st, ctx->st->time_s + dt);
         if (rc != 0) return rc;
 #endif
@@ -237,6 +243,9 @@ int kmc_step_once(KmcContext *ctx,
         /* 8. Apply. */
         if (apply_event(ctx, proc, site) == 0) break;
 
+#ifdef PYLATKMC_OBSERVE
+        if (ctx->st->parting) parting_reject(ctx->st->parting);
+#endif
         /* Rejected: take it out of the table and draw the step again. Each
          * pass removes one enrolment, so the loop ends. */
         if (!g_reject_warning_emitted) {
@@ -265,6 +274,7 @@ int kmc_step_once(KmcContext *ctx,
 #ifdef PYLATKMC_OBSERVE
     /* The accepted event only: its staged snapshots, then one count, before
      * any detached removal. */
+    if (ctx->st->parting) parting_end_event(ctx->st->parting);
     int obs_rc = observe_after_event(ctx->obs, ctx->st, proc);
     if (obs_rc != 0) return obs_rc;
 #endif
@@ -387,6 +397,12 @@ int kmc_run(KmcContext *ctx)
             }
         }
 
+#ifdef PYLATKMC_OBSERVE
+        if (ctx->st->parting) {
+            last_rc = parting_after_step(ctx->st->parting, ctx->st);
+            if (last_rc) break;
+        }
+#endif
         if (cfg->sample_every > 0 && (ctx->st->step % cfg->sample_every) == 0) {
             if (xyz.fp) xyz_write_frame(&xyz, ctx->st);
             if (out_log.fp) {

@@ -447,6 +447,9 @@ int incremental_oracle(Incremental *inc, const Lattice *lat, const State *st,
 
     if (!inc->full) {
         rc = avail_sites_alloc(&inc->full, n_procs, n_sites);
+#ifdef PYLATKMC_OBSERVE
+        if (!rc && st->frozen_base) rc = avail_sites_freeze_base(inc->full, lat);
+#endif
         if (rc != 0) {
             fprintf(stderr, "[oracle] cannot allocate the second table (%d x %d): %d\n",
                     (int)n_procs, (int)n_sites, rc);

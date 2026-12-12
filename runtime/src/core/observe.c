@@ -126,7 +126,7 @@ int observe_open(Observe **out, const ObserveConfig *cfg, const Lattice *lat)
             fputs("target_s,state_step,state_since_s,next_event_s\n", o->clock_fp);
             rc = stream_ok(o->clock_fp);
         }
-        if (rc == 0) {
+        if (rc == 0 && !cfg->suppress_xyz) {
             char path[1024];
             int n = snprintf(path, sizeof path, "%s/fixed_clock.xyz", cfg->out_dir);
             if (n < 0 || n >= (int)sizeof path) rc = -EINVAL;
@@ -181,7 +181,7 @@ static int write_staged(Observe *o, const State *st)
     while (o->fc_next <= o->fc_count) {
         double target = (double)o->fc_next / o->fc_hz;
         if (target >= o->draw_time_s) break;
-        if (xyz_write_frame(&o->xyz, &pre) != 0) return -EIO;
+        if (o->xyz.fp && xyz_write_frame(&o->xyz, &pre) != 0) return -EIO;
         fprintf(o->clock_fp, "%.17g,%llu,%.17g,%.17g\n", target,
                 (unsigned long long)pre.step, pre.time_s, o->draw_time_s);
         if (o->counts_fp) write_counts_row(o, "fixed", target, &pre);
@@ -216,6 +216,14 @@ int observe_close(Observe *o, const State *st)
 {
     if (!o) return 0;
     int rc = 0;
+    /* No later draw is needed to resolve a target exactly at stop. */
+    if (st && o->fc_next <= o->fc_count && (double)o->fc_next / o->fc_hz == st->time_s) {
+        if (o->xyz.fp && xyz_write_frame(&o->xyz, st)) rc = -EIO;
+        fprintf(o->clock_fp, "%.17g,%llu,%.17g,\n", st->time_s,
+                (unsigned long long)st->step, st->time_s);
+        if (o->counts_fp) write_counts_row(o, "fixed", st->time_s, st);
+        ++o->fc_written;
+    }
     if (o->counts_fp && st) write_counts_row(o, "stop", st->time_s, st);
     if (stream_close(&o->counts_fp)) rc = -EIO;
     if (stream_close(&o->clock_fp))  rc = -EIO;
@@ -245,11 +253,16 @@ void observe_write_summary(const Observe *o, FILE *fp)
             o->event_counts, (unsigned long long)o->fc_count,
             o->fc_count > 0 ? o->fc_hz : 0.0,
             (unsigned long long)o->fc_written, (int)PYLATKMC_N_CHANNELS);
+    observe_write_channels(o, fp);
+    fprintf(fp, "},\n    \"total_events\": %llu\n  },\n",
+            (unsigned long long)observe_total_events(o));
+}
+
+void observe_write_channels(const Observe *o, FILE *fp)
+{
     for (int c = 0; c < PYLATKMC_N_CHANNELS; ++c)
         fprintf(fp, "%s\"%s\": %llu", c ? ", " : "", pylatkmc_channel_names[c],
                 (unsigned long long)o->counts[c]);
-    fprintf(fp, "},\n    \"total_events\": %llu\n  },\n",
-            (unsigned long long)observe_total_events(o));
 }
 
 void observe_free(Observe *o)

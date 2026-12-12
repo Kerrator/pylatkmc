@@ -65,6 +65,12 @@
 
 typedef struct AvailSites AvailSites;
 
+#ifdef PYLATKMC_OBSERVE
+struct Lattice;
+/* Install before the initial rebuild. Does not alter geometry or coordination. */
+int avail_sites_freeze_base(AvailSites *as, const struct Lattice *lat);
+#endif
+
 #ifdef PYLATKMC_INCREMENTAL
 /* Per-site enrolment index (incremental builds), kept beside the dense table:
  *

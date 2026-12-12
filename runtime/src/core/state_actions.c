@@ -24,6 +24,9 @@
  */
 
 #include "state.h"
+#ifdef PYLATKMC_OBSERVE
+#include "parting.h"
+#endif
 
 #include <errno.h>
 
@@ -62,6 +65,12 @@ static int apply_all_or_none(State *st,
     }
     int32_t new_n_vac = st->n_vac + delta;
     if (new_n_vac < 0 || new_n_vac > st->n_vac_max) return -EINVAL;
+
+#ifdef PYLATKMC_OBSERVE
+    /* Past all rejection paths. The old state is still available for a
+     * target crossed by this draw or a pre-action checkpoint. */
+    if (st->parting) parting_actions(st->parting, st, actions, n_actions);
+#endif
 
     /* --- Pass 4: mutate species[]. --- */
     for (int32_t i = 0; i < n_actions; ++i) {
@@ -114,6 +123,20 @@ int state_apply_actions(State *st,
                         uint8_t vacant_species)
 {
     if (!st) return -EINVAL;
+#ifdef PYLATKMC_OBSERVE
+    /* Generated apply functions resolve writes, then call here exactly
+     * once. On the identity row each site is its own neighbour code. */
+    if (st->probe_writes) {
+        for (int i = 0; i < n_actions; ++i) {
+            if (actions[i].site < 0 || actions[i].site >= N_NEIGHBOUR_CODES) {
+                *st->probe_writes = 0;
+                return -EINVAL;
+            }
+            *st->probe_writes |= UINT32_C(1) << actions[i].site;
+        }
+        return 0;
+    }
+#endif
     int rc = apply_all_or_none(st, actions, n_actions, vacant_species);
     st->last_apply_rc = rc;
     return rc;

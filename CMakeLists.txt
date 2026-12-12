@@ -139,6 +139,29 @@ if(PYLATKMC_OBSERVE)
     # PUBLIC: the definition appends fields to InputConfig and KmcContext, so
     # main.c must see it too.
     target_compile_definitions(pylatkmc_lib PUBLIC PYLATKMC_OBSERVE)
+    if(NOT APPLE)
+        find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+        target_link_libraries(pylatkmc_lib PRIVATE OpenSSL::Crypto)
+    endif()
+    if(NOT PYLATKMC_INCREMENTAL)
+        # Exports may pass the source pin explicitly. Never borrow the HEAD
+        # of a checkout that merely contains the exported source directory.
+        set(_observer_hash "${PYLATKMC_BUILD_HASH}")
+        if(NOT _observer_hash AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
+            execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                OUTPUT_VARIABLE _observer_hash OUTPUT_STRIP_TRAILING_WHITESPACE)
+            execute_process(COMMAND git status --porcelain WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                OUTPUT_VARIABLE _observer_changes)
+            if(_observer_changes)
+                string(APPEND _observer_hash "-dirty")
+            endif()
+        endif()
+        if(NOT _observer_hash MATCHES "^[0-9A-Za-z._+-]+$")
+            set(_observer_hash unknown)
+        endif()
+        target_compile_definitions(pylatkmc_lib PRIVATE "PYLATKMC_BUILD_HASH=\"${_observer_hash}\"")
+    endif()
+    target_compile_definitions(pylatkmc_lib PRIVATE "PARTING_MODEL=\"${MODEL}\"")
 endif()
 
 # --------------------------------------------------------------
