@@ -239,7 +239,9 @@ when due, and compares all site species. This includes the Cr-to-vacancy
 change at the paired bottom attack. For stride 1, eligibility is recomputed
 at each pre-frame using the pinned process names, coordination, exposure,
 landing and frozen gates. The log must reproduce the selected rate, barrier
-and total rate at writer precision.
+and total rate at writer precision. The validator cross-checks process labels
+against the generated channel dictionary and reads the dissolution law from
+the pinned header. Exchange is not inferred from the process count.
 
 For sparse pilots, the validator unpacks every indexed occupancy, independently
 rebuilds bath and solid connectivity, and checks all plane counts, access,

@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
-    from .parting_protocol import Record
+    from .parting_protocol import Record, matches
     from .slab_substrate_patch import CR, NI, VAC, Slab, require
 else:
+    from parting_protocol import matches
     from slab_substrate_patch import CR, NI, VAC, Slab, require
 
 
@@ -29,6 +30,40 @@ def partner(slab: Slab, site: int, direction: str) -> int:
     return z * slab.area + (x + dx) % nx * ny + (y + dy) % ny
 
 
+def event_channel(label: str) -> str:
+    if label.startswith("dissolution__cr__"):
+        return "dissolution_cr"
+    if label.startswith("hop_cr__nv1_"):
+        return "hop_cr_" + label.split("__")[-1]
+    for pair, rising in (("ni_top_cr_below", "cr"), ("cr_top_ni_below", "ni")):
+        if label.startswith(f"surface_exchange__{pair}__nn1_down_"):
+            return f"surface_exchange_{rising}_up"
+    raise ValueError(f"unsupported process {label}")
+
+
+def dissolution_ceiling(header: str) -> float | None:
+    """Identify the two supported rate laws in the pinned generated evaluator."""
+    evaluator = header.split("static inline double rateconst_eval(", 1)[1].split("\n}", 1)[0]
+    macro = "PYLATKMC_DISSOLUTION_CEILING_HZ"
+    values = re.findall(rf"^#define {macro} (\S+)", header, re.MULTILINE)
+    if not values and macro not in evaluator:
+        require("rc.is_electrochemical ? phi_eV : 0.0" in evaluator, "unknown rate law")
+        return None
+    require(len(values) == 1 and macro in evaluator, "inconsistent rate ceiling")
+    ceiling = float(values[0])
+    require(0 < ceiling < math.inf, "invalid rate ceiling")
+    return ceiling
+
+
+def event_rate(prefactor: float, barrier: float, thermal: float, ceiling: float | None) -> float:
+    if ceiling is None:
+        return prefactor * math.exp(-max(barrier, 0.0) / thermal)
+    try:
+        return min(ceiling, prefactor * math.exp(-barrier / thermal))
+    except OverflowError:
+        return ceiling
+
+
 class Events:
     """Read names and constants from pinned code. Evaluate gates on the FCC graph."""
 
@@ -40,6 +75,8 @@ class Events:
         header = (folder / "proclist.h").read_text()
         self.labels = re.findall(r"^    P_(\w+),$", source, re.MULTILINE)
         self.indices = {label: i for i, label in enumerate(self.labels)}
+        self.channels = [event_channel(label) for label in self.labels]
+        self.exchange = "surface_exchange_cr_up" in self.channels
         self.directions = [
             next((f[4:] for f in label.split("__") if f.startswith("nn1_")), None)
             for label in self.labels
@@ -48,20 +85,30 @@ class Events:
             r"\[P_(\w+)\] = \{ \.prefactor_Hz = (\S+), \.Ea_eV = (\S+), \.is_electrochemical = (\d)",
             source,
         )
-        require(len(self.indices) == n_procs == len(constants), "bad generated rate table")
+        require(
+            len(self.indices) == len(self.labels) == n_procs == len(constants)
+            and {row[0] for row in constants} == self.indices.keys(),
+            "bad generated rate table",
+        )
         self.gate = int(re.findall(r"#define PYLATKMC_HOP_MIN_FINAL_COORDINATION (\d+)", header)[0])
         kb = float(re.findall(r"#define PYLATKMC_KB_EV_PER_K (\S+)", header)[0])
+        ceiling = dissolution_ceiling(header)
         self.rates: dict[int, float] = {}
         self.energies: dict[int, float] = {}
         for name, hz, e, chemical in constants:
             i = self.indices[name]
             prefactor = float(hz)
             barrier = self.energies[i] = float(e)
+            require((chemical == "1") == (self.channels[i] == "dissolution_cr"), "bad rate family")
             if chemical == "1":
                 barrier -= m["phi_eV"]
-                prefactor = m["effective_prefactor_Hz"]
-            self.rates[i] = prefactor * math.exp(-max(barrier, 0) / (kb * m["temperature_K"]))
-        self.exchange = n_procs == 326
+                prefactor = m["dissolution_prefactor_Hz"] or prefactor
+                require(
+                    matches(m["effective_prefactor_Hz"], prefactor), "wrong effective_prefactor_Hz"
+                )
+            self.rates[i] = event_rate(
+                prefactor, barrier, kb * m["temperature_K"], ceiling if chemical == "1" else None
+            )
         self.links: dict[int, list[tuple[int, str]]] = {}
 
     def geometry(self, proc: int, site: int) -> None:

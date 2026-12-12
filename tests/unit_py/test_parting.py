@@ -19,7 +19,7 @@ from tools import parting_accept as pa
 from tools import parting_run
 from tools import strict_parting as strict
 from tools.kmcfmt import INITCONFIG_MAGIC, write_header
-from tools.parting_events import Events, partner
+from tools.parting_events import Events, dissolution_ceiling, event_rate, partner
 from tools.parting_protocol import Record, check_stop, decode, read, sha
 from tools.parting_transport import exchange_cost
 from tools.slab_substrate_patch import CR, NI, Slab, patch
@@ -1136,6 +1136,43 @@ def test_log_rate_recomputed(sample: Path, field: int, value: str) -> None:
     path = reseal(sample)
     with pytest.raises(ValueError, match="rate"):
         pa.execute(path)
+
+
+def test_unsaturated_dual_rates(tmp_path: Path, pilot: Path, binary: Path) -> None:
+    path = setup_run(tmp_path, pilot, binary)
+    change_ini(path, "overpotential_phi_eV=4.3", "overpotential_phi_eV=3.6")
+    change_ini(path, "snapshots=0", "snapshots=1")
+    assert pa.execute(path, "test") == pa.execute(path)
+    log = tmp_path / "test/replica_0000/pykmc.out"
+    fields = log.read_text().splitlines()[1].split()
+    assert 0 < float(fields[5]) < 0.1 and float(fields[6]) > 3.6
+
+
+def test_tafel_rates_use_generated_ceiling() -> None:
+    header = """#define PYLATKMC_DISSOLUTION_CEILING_HZ 100
+static inline double rateconst_eval(RateConst rc, double T_K, double phi_eV) {
+    return (k < PYLATKMC_DISSOLUTION_CEILING_HZ) ? k : PYLATKMC_DISSOLUTION_CEILING_HZ;
+}
+"""
+    ceiling = dissolution_ceiling(header)
+    assert event_rate(10, -0.5, 0.5, None) == 10
+    assert event_rate(10, -0.5, 0.5, ceiling) == 10 * math.e
+    assert event_rate(10, 0.5, 0.5, ceiling) == pytest.approx(10 / math.e)
+    assert event_rate(10, -500, 0.5, ceiling) == 100
+    with pytest.raises(ValueError, match="inconsistent rate ceiling"):
+        dissolution_ceiling(header.split("\n", 1)[1])
+
+
+@pytest.mark.parametrize("model", pa.MODELS)
+def test_generated_event_families(model: str, sample: Path) -> None:
+    slab = Slab.read(sample.parent / "slab.kmcinit")
+    manifest = dict(read(sample / "manifest.json"), model=model)
+    channels = pa.process_channels(model, pa.MODELS[model])
+    events = Events(slab, manifest, len(channels))
+    assert events.channels == channels
+    assert events.exchange == ("surface_exchange_cr_up" in channels)
+    with pytest.raises(ValueError, match="bad generated rate table"):
+        Events(slab, manifest, len(channels) + 1)
 
 
 def test_exchange_and_landing_gates(sample: Path) -> None:

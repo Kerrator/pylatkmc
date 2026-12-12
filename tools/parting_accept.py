@@ -33,7 +33,14 @@ if TYPE_CHECKING or __package__:
         single,
         uint,
     )
-    from .parting_run import check_identity, launch, observer_build, slab_shape, stage, verify_inputs
+    from .parting_run import (
+        check_identity,
+        launch,
+        observer_build,
+        slab_shape,
+        stage,
+        verify_inputs,
+    )
     from .parting_transport import check_transport
     from .slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 else:
@@ -60,17 +67,14 @@ else:
     from slab_substrate_patch import CR, NI, VAC, Slab, builder_record, require
 
 ROOT = Path(__file__).resolve().parents[1]
-MODELS = {
-    "nicr_sharedhop_cr_" + name: n
-    for name, n in (
-        ("mehl001", 318),
-        ("slope032", 318),
-        ("mehl001_m3x141", 326),
-        ("mehl001_m3x120", 326),
-    )
-}
 CHANNELS = ["dissolution_cr", "hop_cr_cr", "hop_cr_ni"]
 SWAPS = ["surface_exchange_cr_up", "surface_exchange_ni_up"]
+MODELS = {
+    "nicr_sharedhop_cr_mehl001": CHANNELS,
+    "nicr_sharedhop_cr_slope032": CHANNELS,
+    "nicr_sharedhop_cr_mehl001_m3x141": CHANNELS + SWAPS,
+    "nicr_sharedhop_cr_mehl001_m3x120": CHANNELS + SWAPS,
+}
 LOG = ["step", "time_s", "dt_s", "n_vac", "k_tot", "k_event", "Ea_eV", "proc_id", "site"]
 DET = ["n_det_Ni", "n_det_Fe", "n_det_Cr"]
 KINDS = {
@@ -366,7 +370,7 @@ def check_interval(prev: Record, row: Record, cadence: int) -> None:
 def observations(
     rep: Path, slab: Slab, manifest: Record, summary: Record
 ) -> tuple[list[Record], list[Record]]:
-    names = CHANNELS + (SWAPS if summary["n_procs"] == 326 else [])
+    names = MODELS[manifest["model"]]
     processes = process_channels(manifest["model"], names)
     events: dict[int, tuple[int, int]] = {}
     initial = [layer + [0] * 6 for layer in strict.topology(slab, slab.species)]
@@ -571,8 +575,9 @@ def process_channels(model: str, names: list[str]) -> list[str]:
     require(re.findall(r'"(\w+)"', labels) == names, "bad generated channel names")
     table = header.rsplit("pylatkmc_proc_channel[", 1)[-1].split("{", 1)[1].split("}", 1)[0]
     indices = [int(i) for i in table.split(",") if i.strip()]
+    declared = int(re.findall(r"#define PYLATKMC_N_PROC_CHANNELS (\d+)", header)[0])
     require(
-        len(indices) == MODELS[model] and all(0 <= i < len(names) for i in indices),
+        len(indices) == declared and set(indices) == set(range(len(names))),
         "bad process dictionary",
     )
     return [names[i] for i in indices]
@@ -929,6 +934,7 @@ def check_streams(
             )
     channels = process_channels(manifest["model"], names)
     events = Events(slab, manifest, summary["n_procs"])
+    require(events.channels == channels, "process labels disagree with channel dictionary")
     totals: dict[int, str] = {}
     for record in rows:
         if "proc" in record:
@@ -1096,7 +1102,7 @@ def check_summaries(s: Record, a: Record, m: Record, slab: Slab, ini: Ini) -> No
     """Schema 2 is a singleton replica, so means and nested totals are exact."""
     check_summary(s, slab, ini)
     model = m["model"]
-    names = CHANNELS + (SWAPS if MODELS[model] == 326 else [])
+    names = MODELS[model]
     channels = s["observe"]["channel_counts"]
     require(
         list(channels) == names
@@ -1109,7 +1115,7 @@ def check_summaries(s: Record, a: Record, m: Record, slab: Slab, ini: Ini) -> No
     shared = dict(
         parting_schema=3,
         base_seed=m["base_seed"],
-        n_procs=MODELS[model],
+        n_procs=len(process_channels(model, names)),
         build_hash=m["commit"],
         rebuild_mode="incremental_replay_order",
         temperature_K=float(f"{m['temperature_K']:.3f}"),
@@ -1208,11 +1214,9 @@ def validate(root: Path, plan: Record, r: Record, slab: Slab, ini: Ini) -> Recor
         max_dissolution_events=phys.get("max_dissolution_events", 0),
         vacancy_capacity=len(slab.positions),
         dissolution_prefactor_Hz=prefactor,
-        # All four pinned generated tables use 10 kHz for every Cr loss.
-        effective_prefactor_Hz=prefactor or 1.0e4,
         stop_rule=settings.get("stop_rule", "max_time"),
     )
-    require(set(m) == set(expected) | {"files"}, "wrong manifest schema")
+    require(set(m) == set(expected) | {"files", "effective_prefactor_Hz"}, "wrong manifest schema")
     for key, v in expected.items():
         require(matches(m[key], v), f"wrong {key}")
     files = {"parting.jsonl", "event_counts.csv", "summary.json"}
