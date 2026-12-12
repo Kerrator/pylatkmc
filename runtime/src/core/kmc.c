@@ -19,9 +19,9 @@
  *
  *   5. r_tot = avail_sites_r_tot(as); if r_tot == 0 → trapped (-ENODATA)
  *
- *   6. (r1, r2) = rng_next2(); dt = -log(r2)/r_tot; target = r1*r_tot
+ *   6. Draw an integer ticket and select (proc, site)
  *
- *   7. avail_sites_select(as, target, &proc, &site) → picks (proc, site)
+ *   7. Draw r2 in (0, 1) and add -log(r2)/r_tot to dt
  *
  *   8. apply_event(ctx, proc, site)
  *      → calls apply_table[proc](st, lat, site) → HopOutcome
@@ -32,7 +32,7 @@
  *      If state_apply_actions rejects the event (a `before` mismatch, or
  *      the vacancy list is full) nothing is recorded: the (proc, site) is
  *      deleted from this step's table and 4-8 run again on what is left,
- *      with fresh r1, r2. dt adds -log(r2)/r_tot of every draw, each over
+ *      with fresh draws. dt adds -log(r2)/r_tot of every draw, each over
  *      the rates still in the table, so the wait is Exp(allowed rate), as in
  *      the neck veto; r_tot is that of the accepted draw. An emptied table is
  *      a trap (-ENODATA). The removal lasts this step only (incremental
@@ -200,6 +200,7 @@ int kmc_step_once(KmcContext *ctx,
 
     /* 5. Total rate. */
     double r_tot = avail_sites_r_tot(ctx->as);
+    if (!isfinite(r_tot)) return -ERANGE;
 #ifdef PYLATKMC_INCREMENTAL_ORACLE
     /* After the update and before the RNG draws, and before the trap test so
      * that a wrongly empty table is a failure rather than a trap: an empty
@@ -214,15 +215,12 @@ int kmc_step_once(KmcContext *ctx,
     double  dt = 0.0;   /* the waits of every draw this step, added */
     int32_t proc = -1, site = -1;
     for (;;) {
-        /* 6. Draw RNG. */
-        double r1, r2;
-        rng_next2(ctx->rng, &r1, &r2);
-        dt += -log(r2) / r_tot;
-        double target = r1 * r_tot;
-
-        /* 7. Select (proc, site). */
-        int rc = avail_sites_select(ctx->as, target, &proc, &site);
+        /* 6. Draw an exact process and site ticket. */
+        int rc = avail_sites_select(ctx->as, ctx->rng, rng_next_u64, &proc, &site);
         if (rc != 0) return rc;
+
+        /* 7. Draw a fresh wait after ticket rejection sampling. */
+        dt += -log(rng_next_open(ctx->rng)) / r_tot;
 
 #ifdef PYLATKMC_REPLAY_ORDER
         rc = incremental_replay_site(ctx->inc, ctx->lat, ctx->st, ctx->af,
@@ -264,6 +262,7 @@ int kmc_step_once(KmcContext *ctx,
 #endif
         avail_sites_refresh_cum_rates(ctx->as);
         r_tot = avail_sites_r_tot(ctx->as);
+        if (!isfinite(r_tot)) return -ERANGE;
         if (r_tot <= 0.0) return -ENODATA;
     }
 

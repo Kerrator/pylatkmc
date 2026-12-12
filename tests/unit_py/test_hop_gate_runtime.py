@@ -351,10 +351,8 @@ def _declare(lib: ctypes.CDLL) -> None:
         "rng_next_double": (ctypes.c_double, [VP]),
         "pylatkmc_test_state_size": (ctypes.c_size_t, []),
         "pylatkmc_test_state_last_apply_rc_offset": (ctypes.c_size_t, []),
-        "rng_next2": (
-            None,
-            [VP, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double)],
-        ),
+        "rng_next_open": (ctypes.c_double, [VP]),
+        "rng_next_u64": (ctypes.c_uint64, [VP]),
         "avail_sites_r_tot": (ctypes.c_double, [VP]),
         "touchup_a": (None, [VP, VP, VP, ctypes.c_int]),
         "kmc_step_once": (
@@ -988,17 +986,15 @@ def test_zero_wait_draw_preserves_selection(runtime: Callable[[str, int], _Runti
     reference = type(state)(*state)
     assert lib.rng_next_double(reference) == lib.rng_next_double(reference) == 0.0
     expected = lib.rng_next_double(reference)
-    selection, wait = ctypes.c_double(), ctypes.c_double()
-    lib.rng_next2(state, ctypes.byref(selection), ctypes.byref(wait))
-    assert selection.value == 0.0
-    assert 0.0 < wait.value == expected < 1.0
+    assert lib.rng_next_u64(state) == 0
+    assert 0.0 < lib.rng_next_open(state) == expected < 1.0
     assert list(state) == list(reference)
 
 
 def test_rejected_event_is_removed_and_the_step_drawn_again(runtime) -> None:
     """Five enrolled events, three of which are rejected (hop up x 2, rev x 1)
     and two accepted (hop down x 2). Over many seeds the step equals this rule,
-    worked out here from the same RNG stream: draw (r1, r2); if the event is
+    worked out here from the same RNG stream: draw (ticket, r2); if the event is
     rejected remove it and draw both again. dt adds -log(r2) / r_tot of every
     draw, each over the rates still in the table, which makes the wait
     Exp(allowed rate) as in the neck veto; the total rate left is the accepted
@@ -1016,13 +1012,16 @@ def test_rejected_event_is_removed_and_the_step_drawn_again(runtime) -> None:
     for seed in range(100):
         rng = (ctypes.c_uint64 * 4)()
         rt.lib.rng_seed(rng, seed, 0)
-        r1, r2 = ctypes.c_double(), ctypes.c_double()
         counts, n_rejected, want_dt = [2, 2, 1], 0, 0.0
         while True:
             r_tot = sum(k * c for k, c in zip(rates, counts))
-            rt.lib.rng_next2(rng, ctypes.byref(r1), ctypes.byref(r2))
-            want_dt += -math.log(r2.value) / r_tot
-            left, pick = r1.value * r_tot, 0
+            # One ticket unit is 0.5 Hz, including after a rejection.
+            total = int(2 * r_tot)
+            mask = (1 << (total - 1).bit_length()) - 1
+            while (ticket := rt.lib.rng_next_u64(rng) & mask) >= total:
+                pass
+            want_dt += -math.log(rt.lib.rng_next_open(rng)) / r_tot
+            left, pick = ticket / 2, 0
             while left >= rates[pick] * counts[pick]:
                 left -= rates[pick] * counts[pick]
                 pick += 1

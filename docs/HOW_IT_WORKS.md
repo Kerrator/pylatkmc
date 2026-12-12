@@ -319,39 +319,31 @@ dense list of all sites where that Process is currently eligible.
 
 ### 7.4 — `avail_sites_refresh_cum_rates(as)`
 
-```c
-cum = 0
-for p in 0..N_PROCS:
-    cum += rates[p] * n_sites_per_proc[p]
-    cum_rates[p] = cum
-```
-
-After this, `r_tot = avail_sites_r_tot(as)` is the total event rate
-across all enrolled (proc, site) pairs.
+Each finite positive binary64 rate is an odd integer times a power of two.
+The smallest such power across the catalogue sets the common ticket unit.
+For each process in ID order, multiply its integer rate by its enrollment
+count and add the product to the exact multiword prefix. Only the clock
+uses the total scaled back to Hz and rounded to binary64 (nearest, ties to
+even). Invalid rates and a nonfinite total fail the run.
 
 ### 7.5 — BKL select
 
 ```c
-double r1, r2;
-rng_next2(rng, &r1, &r2);
-double dt     = -log(r2) / r_tot;
-double target = r1 * r_tot;
-avail_sites_select(as, target, &proc, &site);
+int rc = avail_sites_select(as, rng, rng_next_u64, &proc, &site);
+if (rc != 0) return rc;
+double dt = -log(rng_next_open(rng)) / r_tot;
 ```
 
-`avail_sites_select` binary-searches `cum_rates` for the smallest `p`
-with `cum_rates[p] > target`, then picks a slot uniformly within
-proc `p`'s enrolled sites:
+Ticket stream v1 consumes enough raw 64-bit words, low word first, to
+cover the bit length of the integer total minus one. Mask unused high
+bits and retry the whole ticket if it reaches or exceeds the total.
+A total of one needs no random bits. The wait uses a fresh nonzero
+53-bit uniform after selection. Earlier seeds produce different trajectories.
 
-```c
-int32_t k = (int32_t)((target - cum_rates[proc-1]) / rates[proc]);
-*out_site = site_at[proc * n_sites + k];
-```
-
-For our example, suppose RNG gives `r1 = 0.234` and the cumulative
-rate happens to land exactly on
-`P_surface_1nn_inplane__nv1_1_nv2_2__nn1_px__ni`. The site `k = 0`
-inside that proc's list is our anchor `s`.
+Binary search finds the first prefix strictly greater than the ticket.
+Subtract the preceding prefix and integer-divide by the process's integer
+rate to get the slot. Every enrolled site thus owns exactly its rate in
+tickets, even when consecutive prefixes would round to the same double.
 
 ### 7.6 — `apply_event(ctx, proc, site)`
 
@@ -389,7 +381,7 @@ does five passes:
 If any of passes 1-3 fails, nothing is mutated, the return code lands in
 `st->last_apply_rc` and `apply_event` records nothing. `kmc_step_once` then
 deletes that (proc, site) from the step's table and repeats 7.4-7.6 with
-fresh r1, r2. One step is counted. Its `dt` adds every draw's `-log(r2)/r_tot`,
+a fresh ticket and wait. One step is counted. Its `dt` adds every draw's wait,
 each over the rates still in the table, so the wait is Exp(allowed rate); its
 `r_tot` is the accepted draw's. If the table empties, the step is a trap
 (`-ENODATA`). The removal lasts one step: the next full rebuild enrols the

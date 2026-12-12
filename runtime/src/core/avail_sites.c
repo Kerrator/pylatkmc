@@ -23,11 +23,24 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <float.h>
+#include <math.h>
 #ifdef PYLATKMC_INCREMENTAL
 #include <stdio.h>
 #endif
 #include <stdlib.h>
 #include <string.h>
+
+/* In units of 2^-1074 a binary64 rate is below 2^2098. Both the
+ * process count and site count are positive int32, adding at most 62 bits. */
+_Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 &&
+               DBL_MIN_EXP == -1021, "binary64 rates required");
+enum { MAX_WORDS = (2098 + 62 + 63) / 64 };
+
+typedef struct {
+    uint64_t mantissa;
+    int exponent;
+} RateParts;
 
 struct AvailSites {
     int32_t  n_procs;
@@ -46,9 +59,10 @@ struct AvailSites {
     /* Per-proc rate constant, set by avail_sites_set_rate. */
     double  *rates;
 
-    /* Per-proc cumulative running sum of rates[j] * n_sites_per_proc[j].
-     * Populated by avail_sites_refresh_cum_rates. */
-    double  *cum_rates;
+    RateParts *parts;
+    uint64_t *prefixes;  /* little-endian integer prefix sums in units of 2^unit */
+    int unit, words, dirty;
+    double total;        /* rounded once for the clock */
 
 #ifdef PYLATKMC_OBSERVE
     uint32_t *writes;   /* neighbour codes written by each process */
@@ -83,10 +97,12 @@ int avail_sites_alloc(AvailSites **out, int32_t n_procs, int32_t n_sites)
     as->slot_of          = malloc(pair * sizeof *as->slot_of);
     as->n_sites_per_proc = calloc((size_t)n_procs, sizeof *as->n_sites_per_proc);
     as->rates            = calloc((size_t)n_procs, sizeof *as->rates);
-    as->cum_rates        = calloc((size_t)n_procs, sizeof *as->cum_rates);
+    as->parts            = calloc((size_t)n_procs, sizeof *as->parts);
+    as->prefixes         = calloc((size_t)n_procs + 1, MAX_WORDS * sizeof *as->prefixes);
+    as->dirty = 1;
 
     if (!as->site_at || !as->slot_of || !as->n_sites_per_proc
-        || !as->rates || !as->cum_rates) {
+        || !as->rates || !as->parts || !as->prefixes) {
         avail_sites_free(as);
         return -ENOMEM;
     }
@@ -116,7 +132,8 @@ void avail_sites_free(AvailSites *as)
     free(as->slot_of);
     free(as->n_sites_per_proc);
     free(as->rates);
-    free(as->cum_rates);
+    free(as->parts);
+    free(as->prefixes);
 #ifdef PYLATKMC_OBSERVE
     free(as->writes);
     free(as->frozen);
@@ -131,7 +148,8 @@ void avail_sites_free(AvailSites *as)
 void avail_sites_set_rate(AvailSites *as, int32_t proc, double rate)
 {
     if (!as || proc < 0 || proc >= as->n_procs) return;
-    if (rate < 0.0) return;
+    as->dirty = 1;
+    as->total = NAN;
     as->rates[proc] = rate;
 }
 
@@ -155,8 +173,8 @@ void avail_sites_clear(AvailSites *as)
 #endif
         }
         as->n_sites_per_proc[p] = 0;
-        as->cum_rates[p] = 0.0;
     }
+    as->total = 0.0;
 }
 
 #ifdef PYLATKMC_OBSERVE
@@ -278,58 +296,170 @@ int32_t avail_sites_proc_at_site(const AvailSites *as, int32_t site, int32_t j)
 }
 #endif
 
+/* Store each positive rate as an odd integer times a power of two. Removing
+ * trailing zeros also handles subnormals without a special exponent case.
+ * All processes share the smallest such power, independent of enrolment. */
+static void prepare_rates(AvailSites *as)
+{
+    int low = DBL_MAX_EXP, high = DBL_MIN_EXP - DBL_MANT_DIG;
+    for (int32_t p = 0; p < as->n_procs; ++p) {
+        double rate = as->rates[p];
+        if (!isfinite(rate) || rate < 0) {
+            as->total = NAN;
+            return;
+        }
+        RateParts *r = &as->parts[p];
+        r->mantissa = 0;
+        if (!rate) continue;
+        int exponent;
+        uint64_t m = (uint64_t)ldexp(frexp(rate, &exponent), DBL_MANT_DIG);
+        int zeros = __builtin_ctzll(m);
+        r->mantissa = m >> zeros;
+        r->exponent = exponent - DBL_MANT_DIG + zeros;
+        if (r->exponent < low) low = r->exponent;
+        if (exponent > high) high = exponent;
+    }
+    as->unit = low;
+    as->words = high > low ? (high - low + 62 + 63) / 64 : 1;
+    /* A wider stride can put an old sum inside prefix zero. */
+    memset(as->prefixes, 0, as->words * sizeof *as->prefixes);
+    as->dirty = 0;
+}
+
+/* Prefix zero precedes process 0. Only use the limbs needed by this model. */
+static uint64_t *prefix(const AvailSites *as, int32_t end)
+{
+    return as->prefixes + (size_t)end * as->words;
+}
+
+static int bit_length(const uint64_t *a, int n)
+{
+    while (n && !a[n - 1]) --n;
+    return n ? 64 * n - __builtin_clzll(a[n - 1]) : 0;
+}
+
+/* Low word of a >> shift, with implicit zero extension. */
+static uint64_t shifted(const uint64_t *a, int n, int shift)
+{
+    int i = shift / 64, b = shift % 64;
+    if (i >= n) return 0;
+    uint64_t word = a[i] >> b;
+    if (b && i + 1 < n) word |= a[i + 1] << (64 - b);
+    return word;
+}
+
+/* Round once to nearest, ties to even, for the exponential clock only.
+ * All discarded bits participate, even for rates many limbs apart. */
+static double rounded(const AvailSites *as, const uint64_t *a)
+{
+    int shift = bit_length(a, as->words) - DBL_MANT_DIG;
+    if (shift <= 0) return ldexp((double)a[0], as->unit);
+    uint64_t top = shifted(a, as->words, shift);
+    int guard = shift - 1;
+    if ((a[guard / 64] >> (guard % 64)) & 1) {
+        uint64_t sticky = a[guard / 64] & ((UINT64_C(1) << (guard % 64)) - 1);
+        for (int i = 0; i < guard / 64; ++i) sticky |= a[i];
+        if (sticky || (top & 1)) ++top;
+    }
+    return ldexp((double)top, as->unit + shift);
+}
+
 void avail_sites_refresh_cum_rates(AvailSites *as)
 {
     if (!as) return;
-    double cum = 0.0;
-    for (int32_t p = 0; p < as->n_procs; ++p) {
-        cum += as->rates[p] * (double)as->n_sites_per_proc[p];
-        as->cum_rates[p] = cum;
+    if (as->dirty) {
+        prepare_rates(as);
+        if (as->dirty) return;  /* invalid rate, including an inactive one */
     }
+    for (int32_t p = 0; p < as->n_procs; ++p) {
+        uint64_t *sum = prefix(as, p + 1);
+        memcpy(sum, prefix(as, p), as->words * sizeof *sum);
+        RateParts r = as->parts[p];
+        if (!r.mantissa || !as->n_sites_per_proc[p]) continue;
+        int shift = r.exponent - as->unit;
+        int i = shift / 64, b = shift % 64;
+        /* The product fits in 84 bits. Add its low shifted limb first,
+         * then propagate the remaining product and carry together. */
+        __uint128_t product = (__uint128_t)r.mantissa * as->n_sites_per_proc[p];
+        __uint128_t add = (__uint128_t)sum[i] + ((uint64_t)product << b);
+        sum[i++] = (uint64_t)add;
+        __uint128_t carry = (product >> (64 - b)) + (add >> 64);
+        while (carry) {
+            if (i >= as->words) {
+                as->total = NAN;
+                return;
+            }
+            carry += sum[i];
+            sum[i++] = (uint64_t)carry;
+            carry >>= 64;
+        }
+    }
+    as->total = rounded(as, prefix(as, as->n_procs));
 }
 
 double avail_sites_r_tot(const AvailSites *as)
 {
-    if (!as || as->n_procs <= 0) return 0.0;
-    return as->cum_rates[as->n_procs - 1];
+    return as ? as->total : 0.0;
 }
 
-int avail_sites_select(const AvailSites *as, double target,
+static int less(const uint64_t *a, const uint64_t *b, int n)
+{
+    while (n--) {
+        if (a[n] != b[n]) return a[n] < b[n];
+    }
+    return 0;
+}
+
+/* a -= b, for a >= b. */
+static void subtract(uint64_t *a, const uint64_t *b, int n)
+{
+    uint64_t borrow = 0;
+    for (int i = 0; i < n; ++i) {
+        __uint128_t diff = (__uint128_t)a[i] - b[i] - borrow;
+        a[i] = (uint64_t)diff;
+        borrow = diff >> 127;
+    }
+}
+
+int avail_sites_select(const AvailSites *as, Rng *rng, uint64_t (*next)(Rng *),
                        int32_t *out_proc, int32_t *out_site)
 {
-    if (!as || !out_proc || !out_site) return -EINVAL;
-    double r_tot = avail_sites_r_tot(as);
-    if (r_tot <= 0.0) return -ENODATA;
+    if (!as || !rng || !next || !out_proc || !out_site) return -EINVAL;
+    if (!isfinite(as->total)) return -ERANGE;
+    if (!as->total) return -ENODATA;
 
-    /* Clamp to be safe against caller-supplied target == r_tot exactly. */
-    if (target < 0.0)         target = 0.0;
-    if (target >= r_tot)      target = r_tot * (1.0 - 1e-15);
+    /* Ticket stream v1: bit_length(total - 1) low bits, low word first.
+     * Retry the entire ticket on rejection. A singleton uses no words. */
+    const uint64_t *total = prefix(as, as->n_procs);
+    uint64_t ticket[MAX_WORDS] = {0};
+    uint64_t one[MAX_WORDS] = {1};
+    memcpy(ticket, total, as->words * sizeof *ticket);
+    subtract(ticket, one, as->words);
+    int bits = bit_length(ticket, as->words);
+    int n = (bits + 63) / 64;
+    do {
+        for (int i = 0; i < n; ++i) ticket[i] = next(rng);
+        if (bits % 64) ticket[n - 1] &= (UINT64_C(1) << (bits % 64)) - 1;
+    } while (!less(ticket, total, as->words));
 
-    /* Binary search for smallest p with cum_rates[p] > target. */
     int32_t lo = 0, hi = as->n_procs - 1;
     while (lo < hi) {
         int32_t mid = lo + (hi - lo) / 2;
-        if (as->cum_rates[mid] > target) hi = mid;
-        else                              lo = mid + 1;
+        if (less(ticket, prefix(as, mid + 1), as->words)) hi = mid;
+        else lo = mid + 1;
     }
-    int32_t proc = lo;
-    /* Skip empty procs that snuck in (rate>0, count=0 → cum unchanged). */
-    while (proc < as->n_procs && as->n_sites_per_proc[proc] == 0) ++proc;
-    if (proc >= as->n_procs) return -ENODATA;  /* shouldn't happen if r_tot > 0 */
-
-    double prev = (proc == 0) ? 0.0 : as->cum_rates[proc - 1];
-    double rate = as->rates[proc];
-    int32_t k;
-    if (rate > 0.0) {
-        k = (int32_t)((target - prev) / rate);
-    } else {
-        k = 0;  /* defensive: if rate==0 it shouldn't have made it past binary search */
-    }
-    if (k < 0) k = 0;
-    if (k >= as->n_sites_per_proc[proc]) k = as->n_sites_per_proc[proc] - 1;
-
-    *out_proc = proc;
-    *out_site = as->site_at[pair_idx(as, proc, k)];
+    subtract(ticket, prefix(as, lo), as->words);
+    RateParts r = as->parts[lo];
+    if (!r.mantissa) return -ERANGE;
+    /* After removing the rate's power of two, the residual is strictly
+     * below count * mantissa (at most 84 bits). */
+    int shift = r.exponent - as->unit;
+    __uint128_t residual = shifted(ticket, as->words, shift);
+    residual |= (__uint128_t)shifted(ticket, as->words, shift + 64) << 64;
+    __uint128_t slot = residual / r.mantissa;
+    if (slot >= (uint32_t)as->n_sites_per_proc[lo]) return -ERANGE;
+    *out_proc = lo;
+    *out_site = as->site_at[pair_idx(as, lo, (int32_t)slot)];
     return 0;
 }
 
@@ -375,5 +505,6 @@ double avail_sites_rate(const AvailSites *as, int32_t proc)
 double avail_sites_cum_rate(const AvailSites *as, int32_t proc)
 {
     if (!as || proc < 0 || proc >= as->n_procs) return 0.0;
-    return as->cum_rates[proc];
+    if (!isfinite(as->total) || !as->total) return as->total;
+    return rounded(as, prefix(as, proc + 1));
 }

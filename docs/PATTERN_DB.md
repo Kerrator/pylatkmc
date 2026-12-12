@@ -78,13 +78,11 @@ the chosen Process's actions atomically.
    │   for s in active_filter sites:                                        │
    │       touchup_a(lat, st, as, s)        ← generated decision tree       │
    │   avail_sites_refresh_cum_rates(as)                                    │
-   │   r1, r2 ← rng                                                         │
-   │   dt = -log(r2) / r_tot                                                │
-   │   target = r1 * r_tot                                                  │
-   │   avail_sites_select(as, target, &proc, &site)                         │
+   │   avail_sites_select(as, rng, rng_next_u64, &proc, &site)             │
+   │   dt = -log(rng_next_open(rng)) / r_tot                               │
    │   apply_table[proc](st, lat, site)     ← generated apply function      │
    │       └─→ state_apply_actions(st, …, SP_VACANT)  (atomic multi-site)   │
-   │   rejected? delete (proc, site), refresh, draw r1, r2 again            │
+   │   rejected? delete (proc, site), refresh, draw ticket, wait            │
    │   update unwrapped_xyz for the moved vacancy (single-hop heuristic)    │
    └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -410,19 +408,18 @@ Per step:
 
 5. **BKL select**:
    ```
-   r1, r2 ← RNG
-   dt = -log(r2) / r_tot
-   target = r1 * r_tot
-   avail_sites_select(as, target, &proc, &site)
-       └── binary-search for proc s.t. cum_rates[proc-1] < target ≤ cum_rates[proc]
-       └── pick uniform slot k = (target - cum_rates[proc-1]) / rates[proc]
+   avail_sites_select(as, rng, rng_next_u64, &proc, &site)
+       └── draw integer target in [0, total) in exact ticket units
+       └── binary-search for proc s.t. cum_rates[proc-1] ≤ target < cum_rates[proc]
+       └── integer slot k = (target - cum_rates[proc-1]) // rates[proc]
        └── return site_at[proc][k]
+   dt = -log(rng_next_open(rng)) / r_tot
    ```
 
 6. **Apply the chosen Process** (`apply_table[proc](st, lat, site)`).
    Returns `HopOutcome { v_origin, v_dest }`. If `state_apply_actions`
    rejected it, delete that (proc, site) from this step's table and repeat
-   4-6 with fresh r1, r2. The step is counted once; its dt adds the wait of
+   4-6 with a fresh ticket and wait. The step is counted once; its dt adds the wait of
    every draw and its r_tot is the accepted draw's.
 
 7. **MSD bookkeeping**: when both `v_origin` and `v_dest` are valid

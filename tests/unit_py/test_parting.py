@@ -207,7 +207,7 @@ initconfig_path=slab.kmcinit
 [physics]
 temperature_K=60
 overpotential_phi_eV=4.3
-dissolution_prefactor_Hz=0.1
+dissolution_prefactor_Hz=0.07
 frozen_base={frozen}
 [observe]
 parting=1
@@ -436,13 +436,13 @@ def cleaned(tmp_path_factory: pytest.TempPathFactory, binary: Path) -> Path:
     path = setup_run(root, slab, binary)
     change_ini(path, "snapshots=0", "snapshots=1")
     change_ini(path, "max_steps=50", "max_steps=150")
-    change_ini(path, "prefactor_Hz=0.1", "prefactor_Hz=5\ndetached_removal_every=4")
+    change_ini(path, "prefactor_Hz=0.07", "prefactor_Hz=5\ndetached_removal_every=4")
     plan = read(path)
     plan["cr_pct"] = [90]
     plan["runs"][0]["cr_pct"] = 90
     path.write_text(json.dumps(plan))
     assert pa.execute(path, "test") == pa.execute(path)
-    assert read(root / "test/replica_0000/summary.json")["n_detached_removed"] == 4
+    assert read(root / "test/replica_0000/summary.json")["n_detached_removed"] == 6
     return root
 
 
@@ -522,7 +522,7 @@ def test_ini_rejected_before_launch(
     tmp_path: Path, binary: Path, pilot: Path, setting: str
 ) -> None:
     path = setup_run(tmp_path, pilot, binary)
-    old = "dissolution_prefactor_Hz=0.1"
+    old = "dissolution_prefactor_Hz=0.07"
     change_ini(path, old, setting)
     with pytest.raises(ValueError):
         pa.execute(path, "test")
@@ -652,7 +652,7 @@ def test_bottom_attack_identity_and_channel(sample: Path, change: str) -> None:
 def test_swapped_dissolution_site(sample: Path) -> None:
     file = sample / "trajkmc.xyz"
     lines = file.read_text().splitlines(keepends=True)
-    old = next(line for line in lines[2:77] if line.endswith(" 53\n"))
+    old = next(line for line in lines[2:77] if line.endswith(" 52\n"))
     index = next(i for i in range(79, 153) if lines[i].endswith(" 54\n"))
     assert old.startswith("Cr ") and lines[index].startswith("Cr ")
     lines[index] = old
@@ -740,8 +740,8 @@ def test_invalid_stream_and_summary_schema(sample: Path, case: str) -> None:
     if case == "dt":
         log = sample / "pykmc.out"
         text = log.read_text()
-        assert "8.843663e-01" in text
-        log.write_text(text.replace("8.843663e-01", "9.000000e+05", 1))
+        assert "7.773877e-01" in text
+        log.write_text(text.replace("7.773877e-01", "9.000000e+05", 1))
     elif case == "aggregate":
         file = sample.parent / "aggregate_summary.json"
         obj = read(file)
@@ -996,7 +996,7 @@ def test_unmatched_pair(tmp_path: Path, pilot: Path, binary: Path) -> None:
     other = shutil.copytree(tmp_path / "test", tmp_path / "mobile")
     ini = other / "input.ini"
     ini.write_text(
-        ini.read_text().replace("frozen_base=1", "frozen_base=0").replace("Hz=0.1", "Hz=0.2")
+        ini.read_text().replace("frozen_base=1", "frozen_base=0").replace("Hz=0.07", "Hz=0.2")
     )
     plan = read(path)
     plan["bases"].append("legacy")
@@ -1108,7 +1108,7 @@ def test_ineligible_attack(sample: Path, packed: Path, mode: str) -> None:
     rep = sample if mode == "dual" else packed
     rows = read_rows(rep)
     for row in rows:
-        if row.get("proc") == 302:
+        if row.get("proc") == 302 and row["step"] <= 1:
             row["proc"] = 264
     if mode == "dual":
         log = rep / "pykmc.out"
@@ -1124,7 +1124,7 @@ def test_ineligible_attack(sample: Path, packed: Path, mode: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("field", "value"), [(5, "1.700000e+00"), (6, "-700.0000"), (4, "2.000000e+00")]
+    ("field", "value"), [(5, "1.200000e+00"), (6, "-700.0000"), (4, "2.000000e+00")]
 )
 def test_log_rate_recomputed(sample: Path, field: int, value: str) -> None:
     log = sample / "pykmc.out"
@@ -1428,9 +1428,10 @@ def test_impossible_sparse_chemistry(
     change_ini(path, "sample_every=1", "sample_every=50000")
     change_ini(path, "max_steps=50", "max_steps=150")
     if probe != "X21":
-        change_ini(path, "prefactor_Hz=0.1", "prefactor_Hz=5")
+        change_ini(path, "prefactor_Hz=0.07", "prefactor_Hz=5")
     if probe == "X23":
-        change_ini(path, "frozen_base=1", "frozen_base=1\ndetached_removal_every=4")
+        # The held state at step 90 must be a cleanup checkpoint.
+        change_ini(path, "frozen_base=1", "frozen_base=1\ndetached_removal_every=2")
     plan = read(path)
     plan["cr_pct"] = [90]
     plan["runs"][0]["cr_pct"] = 90
@@ -1458,7 +1459,9 @@ def test_impossible_sparse_chemistry(
         row["layers"][5][7] -= 1
     else:
         row = target
-        assert row["dissolved_cr"] == 92
+        assert row["dissolved_cr"] == (90 if probe == "X23" else 91)
+        if probe == "X23":
+            assert row["step"] == 90
         site = next(
             i
             for i in range(50, 150)
@@ -1535,7 +1538,7 @@ def test_signed_exchange_flux(index: int) -> None:
 def rounded(tmp_path_factory: pytest.TempPathFactory, pilot: Path, binary: Path) -> Path:
     root = tmp_path_factory.mktemp("rounded")
     path = setup_run(root, pilot, binary)
-    change_ini(path, "prefactor_Hz=0.1", "prefactor_Hz=0.04421831641400039")
+    change_ini(path, "prefactor_Hz=0.07", "prefactor_Hz=0.027208568383197865")
     assert pa.execute(path, "test") == pa.execute(path)
     return root
 

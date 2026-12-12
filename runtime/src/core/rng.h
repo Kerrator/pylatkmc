@@ -17,7 +17,7 @@ uint64_t rng_next_u64(Rng *rng);
 /* Uniform double in [0, 1). */
 double   rng_next_double(Rng *rng);
 
-/* Draw event selection in [0, 1), then the waiting-time variate in (0, 1). */
-void     rng_next2(Rng *rng, double *r1, double *r2);
+/* Draw the waiting-time variate in (0, 1). */
+double   rng_next_open(Rng *rng);
 
 #endif /* LATKMC_RNG_H */
