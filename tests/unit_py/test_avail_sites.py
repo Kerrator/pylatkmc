@@ -17,15 +17,18 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import math
 import os
 import random
 import shutil
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
 # errno values differ across platforms (e.g. ENODATA = 61 on Linux, 96 on macOS).
+NEXT = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_void_p)
 ENODATA = -errno.ENODATA
 EINVAL = -errno.EINVAL
 
@@ -104,7 +107,8 @@ def libavail(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
     lib.avail_sites_select.restype = ctypes.c_int
     lib.avail_sites_select.argtypes = [
         ctypes.c_void_p,
-        ctypes.c_double,
+        ctypes.c_void_p,
+        NEXT,
         ctypes.POINTER(ctypes.c_int32),
         ctypes.POINTER(ctypes.c_int32),
     ]
@@ -169,10 +173,22 @@ class _AvailSites:
     def r_tot(self) -> float:
         return float(self.lib.avail_sites_r_tot(self.h))
 
-    def select(self, target: float) -> tuple[int, int, int]:
+    def select(self, *words: int) -> tuple[int, int, int]:
         p = ctypes.c_int32()
         s = ctypes.c_int32()
-        rc = self.lib.avail_sites_select(self.h, target, ctypes.byref(p), ctypes.byref(s))
+        pending = list(reversed(words))
+
+        consumed = 0
+
+        def draw(_: int) -> int:
+            nonlocal consumed
+            consumed += 1
+            return pending.pop() if pending else 0
+
+        rc = self.lib.avail_sites_select(
+            self.h, self.h, NEXT(draw), ctypes.byref(p), ctypes.byref(s)
+        )
+        assert consumed == len(words)
         return rc, p.value, s.value
 
     def count(self, p: int) -> int:
@@ -388,25 +404,10 @@ def test_select_returns_correct_proc_and_valid_site(libavail: ctypes.CDLL) -> No
         a.refresh()
         # cum: [2, 8, 12]; r_tot=12
 
-        # target = 0.5 → proc 0
-        rc, p, s = a.select(0.5)
-        assert rc == 0 and p == 0 and s in {1, 7}
-
-        # target = 1.5 → still proc 0
-        rc, p, s = a.select(1.5)
-        assert rc == 0 and p == 0 and s in {1, 7}
-
-        # target = 2.5 → proc 1
-        rc, p, s = a.select(2.5)
-        assert rc == 0 and p == 1 and s in {3, 11, 12}
-
-        # target = 7.999 → still proc 1 (cum[1]=8)
-        rc, p, s = a.select(7.999)
-        assert rc == 0 and p == 1 and s in {3, 11, 12}
-
-        # target = 8.5 → proc 2
-        rc, p, s = a.select(8.5)
-        assert rc == 0 and p == 2 and s == 9
+        for t, site in enumerate([1, 7, 3, 3, 11, 11, 12, 12, 9, 9, 9, 9]):
+            assert a.select(t) == (0, 0 if t < 2 else 1 if t < 8 else 2, site)
+        # Reject two out-of-range tickets, discard unused high bits.
+        assert a.select(12, 15, 0xF9) == (0, 2, 9)
 
 
 def test_select_distribution_uniform_within_proc(libavail: ctypes.CDLL) -> None:
@@ -426,7 +427,7 @@ def test_select_distribution_uniform_within_proc(libavail: ctypes.CDLL) -> None:
         n_p0, n_p1 = 0, 0
         N = 12_000
         for _ in range(N):
-            t = rng.random() * 12.0
+            t = rng.randrange(12)
             rc, p, _ = a.select(t)
             assert rc == 0
             if p == 0:
@@ -445,7 +446,7 @@ def test_select_empty_returns_enodata(libavail: ctypes.CDLL) -> None:
         a.set_rate(0, 1.0)
         a.set_rate(1, 1.0)
         a.refresh()
-        rc, _, _ = a.select(0.0)
+        rc, _, _ = a.select()
         assert rc == ENODATA
 
 
@@ -462,15 +463,89 @@ def test_select_after_clear_returns_enodata(libavail: ctypes.CDLL) -> None:
         a.clear()
         a.refresh()
         assert a.r_tot() == 0.0
-        rc, _, _ = a.select(0.0)
+        rc, _, _ = a.select()
         assert rc == ENODATA
 
 
-def test_set_rate_negative_ignored(libavail: ctypes.CDLL) -> None:
+@pytest.mark.parametrize("bad", [-3.0, math.inf, -math.inf, math.nan])
+def test_invalid_rate_fails_closed(libavail: ctypes.CDLL, bad: float) -> None:
     with _AvailSites(libavail, 2, 8) as a:
         a.set_rate(0, 1.0)
-        a.set_rate(0, -3.0)  # rejected; rate stays 1.0
-        assert a.rate(0) == pytest.approx(1.0)
+        a.add(0, 1)
+        a.set_rate(1, bad)
+        a.refresh()
+        assert not math.isfinite(a.r_tot())
+        assert a.select()[0] == -errno.ERANGE
+
+
+@pytest.mark.parametrize(
+    "rates",
+    [
+        [2.0**100, 0.0, 1.0, 2.0],
+        [1.66075e11, 0.0, 6.7854835118402952e-11, 1e4],
+        [2.0**980, 2.0**-1074, 2.0**-1022, 1.25],
+        [1.0, 2.0**-53, 2.0**-1074, 1.5],
+        [float(2**53 - 1), 1.0, float(2**53 - 1), 0.0],
+    ],
+)
+def test_exact_ticket_edges(libavail: ctypes.CDLL, rates: list[float]) -> None:
+    """Force both edges of every nonempty slot using independent rational weights."""
+    counts = [1, 1, 39, 3]
+    weights = list(map(Fraction, rates))
+    scale = max(w.denominator for w in weights)
+    total = sum(int(w * scale) * n for w, n in zip(weights, counts, strict=True))
+    words = ((total - 1).bit_length() + 63) // 64
+
+    def encode(t: int) -> list[int]:
+        return [(t >> (64 * i)) & (2**64 - 1) for i in range(words)]
+
+    with _AvailSites(libavail, len(rates), max(counts)) as a:
+        for p, rate in enumerate(rates):
+            a.set_rate(p, rate)
+            for site in range(counts[p]):
+                a.add(p, site)
+        a.refresh()
+        cursor = 0
+        for p, w in enumerate(weights):
+            width = int(w * scale)
+            if width:
+                for site in range(counts[p]):
+                    for t in (cursor, cursor + width - 1):
+                        assert a.select(*encode(t)) == (0, p, site)
+                    cursor += width
+            assert a.cum_rate(p) == float(Fraction(cursor, scale))
+        assert cursor == total
+        assert a.r_tot() == float(Fraction(total, scale))
+        assert a.select(*encode(total), *encode(total - 1)) == (
+            0,
+            3 if rates[3] else 2,
+            2 if rates[3] else 38,
+        )
+
+
+def test_changing_rate_widens_prefix_stride(libavail: ctypes.CDLL) -> None:
+    with _AvailSites(libavail, 2, 1) as a:
+        a.set_rate(0, 1.0)
+        a.add(0, 0)
+        a.add(1, 0)
+        a.refresh()
+        assert a.r_tot() == 1.0
+        a.set_rate(1, 2.0**-100)
+        a.refresh()
+        assert a.r_tot() == 1.0
+        assert a.select(0, 1 << 36) == (0, 1, 0)
+
+
+def test_overflow_is_not_a_trap(libavail: ctypes.CDLL) -> None:
+    with _AvailSites(libavail, 1, 2) as a:
+        a.set_rate(0, 2.0**1023)
+        a.add(0, 0)
+        a.refresh()
+        assert a.select() == (0, 0, 0)
+        a.add(0, 1)
+        a.refresh()
+        assert math.isinf(a.r_tot())
+        assert a.select()[0] == -errno.ERANGE
 
 
 def test_select_skips_zero_rate_proc(libavail: ctypes.CDLL) -> None:
@@ -488,7 +563,7 @@ def test_select_skips_zero_rate_proc(libavail: ctypes.CDLL) -> None:
         # be selected.
         rng = random.Random(7)
         for _ in range(200):
-            t = rng.random() * a.r_tot()
+            t = rng.randrange(2)
             rc, p, _ = a.select(t)
             assert rc == 0
             assert p != 1, "selector picked a zero-rate proc"

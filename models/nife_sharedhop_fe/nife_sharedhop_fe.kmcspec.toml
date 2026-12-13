@@ -1,0 +1,62 @@
+# nife_sharedhop_fe — shared-hop dealloying control (UNENE comparison against Au-Ag Erlebacher).
+#
+# One change from the tier-1 species-split model (Pub 3 tier1_nife_w9): BOTH species hop with the
+# SAME barrier table, the Fe pooled F4 fit of that alloy (Pub 3 F4: Ea = -0.89289 + 0.30751 n), so the hop law is
+# species-blind like Erlebacher's n*E_b. Everything else is the tier-1 w9 model:
+#   - NN surface hops, both species, Ea(n) = max(0, c0 + c1*n), n = 12 - nv1,
+#     buckets nv1 = 1..11 (hops uncapped), nu = 1e13 s^-1
+#   - Fe dissolution ONLY (Ni never dissolves), k = nu_E*exp(-(E_bare - phi)/kBT),
+#     E_bare = sum eps(Fe, nbr) over occupied 1NN, window n = 1..9, clamped law
+#   - no redeposition, no exchange moves, no bulk vacancy source, hop gate off
+#
+# Run notes: build slabs with tools/build_initial_config.py --composition Ni<a>_Fe<b> (a slab of the
+# wrong alloy runs with none of the dissolver at all), patch the bottom 2 layers to Ni, set
+# physics.max_dissolution_events above the dissolvable atom count (default 0 => 4 events), and
+# keep detached removal off (ungated). Decode proc_id with THIS proclist: the hop blocks may sit
+# in a different order from the species-split tier-1 models'.
+#
+# Regenerate ONLY with this (pylatkmc-gen skips the unknown family hop_fe, so it emits NO hops,
+# and it lets Ni dissolve too):
+#   python tools/gen_mapped_hop_model.py models/nife_sharedhop_fe/nife_sharedhop_fe.kmcspec.toml --hop hop_fe=Ni,Fe --dissolver Fe
+
+name    = "nife_sharedhop_fe"
+lattice = "fcc"
+
+species = ["Vacant", "Ni", "Fe"]
+
+[[shells]]
+name = "nn1"
+cutoff_mult = 1.05
+
+[[shells]]
+name = "nn2"
+cutoff_mult = 1.50
+
+# vestigial in v0.3 (loader requires it; nothing consumes it)
+[[key.axes]]
+name = "mover_species"
+kind = "enum"
+max  = 2
+skip_vacant = true
+
+[[key.axes]]
+name  = "n_vac_nn1"
+kind  = "count"
+shell = "nn1"
+match = "vac"
+max   = 8
+
+[rate_data]
+family_table    = "data/hop_table_shared_fe.csv"
+temperature_K   = 623.0          # campaign T; runtime T comes from input.ini (rates are runtime-evaluated)
+k0_Hz           = 1.0e13
+prefactor_style = "constant"
+
+[dissolution]
+enabled          = true
+epsilon_table    = "data/epsilon_table_tier1_w9.toml"
+nu_E_Hz          = 1.0e4
+default_phi_eV   = 0.0
+min_coordination = 1
+max_coordination = 9
+shell            = "1nn"

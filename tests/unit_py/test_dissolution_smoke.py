@@ -58,9 +58,18 @@ def demo_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     build_dir = tmp_path_factory.mktemp("build_diss")
     cfg = subprocess.run(
-        ["cmake", "-B", str(build_dir), "-S", str(REPO_ROOT),
-         "-DMODEL=ni_dissolution_demo", "-DREQUIRE_GENERATED=ON"],
-        capture_output=True, text=True, check=False,
+        [
+            "cmake",
+            "-B",
+            str(build_dir),
+            "-S",
+            str(REPO_ROOT),
+            "-DMODEL=ni_dissolution_demo",
+            "-DREQUIRE_GENERATED=ON",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if cfg.returncode != 0:
         if "MPI" in cfg.stderr:
@@ -69,7 +78,9 @@ def demo_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
     bld = subprocess.run(
         ["cmake", "--build", str(build_dir), "-j", "4"],
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if bld.returncode != 0:
         raise AssertionError(f"cmake build failed:\n{bld.stdout}\n{bld.stderr}")
@@ -87,6 +98,7 @@ def _run(
     T_K: float = 500.0,
     extra: str = "",
     tag: str = "",
+    steps: int = 50,
 ) -> dict:
     """Run the demo at overpotential `phi`; return its parsed summary.json.
     `extra` adds [physics] lines; `tag` keeps the output folder apart."""
@@ -94,7 +106,7 @@ def _run(
     ini = work / f"input_phi{phi}{tag}.ini"
     ini.write_text(
         "[run]\n"
-        "max_steps = 50\n"
+        f"max_steps = {steps}\n"
         "sample_every = 1\n"
         "base_seed = 7\n"
         "[paths]\n"
@@ -131,13 +143,19 @@ def test_dissolution_fires_and_creates_vacancy(demo_binary: Path, tmp_path: Path
     assert summary["n_vac"] >= 1, "dissolution should leave at least one vacancy"
 
 
-def test_overpotential_scales_first_rate(demo_binary: Path, tmp_path: Path) -> None:
-    _run(demo_binary, tmp_path, phi=0.0)
-    _run(demo_binary, tmp_path, phi=0.5)
+# At 500 K and zero bias, short waits after the first event can leave the clock's
+# high word unchanged. Exercise those later draws as well as the first rate.
+@pytest.mark.parametrize(("temperature", "steps"), [(500.0, 1), (500.0, 50), (623.0, 50)])
+def test_overpotential_scales_first_rate(
+    demo_binary: Path, tmp_path: Path, temperature: float, steps: int
+) -> None:
+    for phi in (0.0, 0.5):
+        summary = _run(demo_binary, tmp_path, phi=phi, T_K=temperature, steps=steps)
+        assert summary["n_steps"] == steps
     k0 = _first_k_event(tmp_path, 0.0)
     k5 = _first_k_event(tmp_path, 0.5)
     # k = nu_E * exp(-(E_bare - phi)/kT)  =>  k(phi)/k(0) = exp(phi/kT)
-    assert k5 / k0 == pytest.approx(math.exp(0.5 / (KB_EV_PER_K * 500.0)), rel=1e-6)
+    assert k5 / k0 == pytest.approx(math.exp(0.5 / (KB_EV_PER_K * temperature)), rel=1e-6)
 
 
 def test_k_event_logs_the_prefactor_override(demo_binary: Path, tmp_path: Path) -> None:

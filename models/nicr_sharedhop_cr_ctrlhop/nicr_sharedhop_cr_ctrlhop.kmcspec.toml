@@ -1,0 +1,50 @@
+# nicr_sharedhop_cr_ctrlhop - DIAGNOSTIC variant of nicr_sharedhop_cr (parting-limit ratio scan, 2026-12-10).
+# Only change: the shared hop table (control-hop swap: Ea(n) = 0.3115*n for every bucket (the Au-Ag control ctrl_auag623 law, Erlebacher E_b scaled by 623/300), no floor).
+# Dissolution, the landing gate (1), species and slab rules are nicr_sharedhop_cr unchanged.
+# Not a campaign model: it isolates which part of the hop law sets the parting limit.
+#
+# Regenerate ONLY with this:
+#   python tools/gen_mapped_hop_model.py models/nicr_sharedhop_cr_ctrlhop/nicr_sharedhop_cr_ctrlhop.kmcspec.toml --hop hop_cr=Ni,Cr --dissolver Cr
+
+name    = "nicr_sharedhop_cr_ctrlhop"
+lattice = "fcc"
+
+species = ["Vacant", "Ni", "Cr"]
+
+[[shells]]
+name = "nn1"
+cutoff_mult = 1.05
+
+[[shells]]
+name = "nn2"
+cutoff_mult = 1.50
+
+# vestigial in v0.3 (loader requires it; nothing consumes it)
+[[key.axes]]
+name = "mover_species"
+kind = "enum"
+max  = 2
+skip_vacant = true
+
+[[key.axes]]
+name  = "n_vac_nn1"
+kind  = "count"
+shell = "nn1"
+match = "vac"
+max   = 8
+
+[rate_data]
+family_table    = "data/hop_table_ctrlhop.csv"
+temperature_K   = 623.0          # campaign T; runtime T comes from input.ini (rates are runtime-evaluated)
+k0_Hz           = 1.0e13
+prefactor_style = "constant"
+hop_min_final_coordination = 1  # mover keeps >= 1 occupied 1NN at the landing site
+
+[dissolution]
+enabled          = true
+epsilon_table    = "data/epsilon_table_tier1_nicr_w9.toml"
+nu_E_Hz          = 1.0e4
+default_phi_eV   = 0.0
+min_coordination = 1
+max_coordination = 9
+shell            = "1nn"

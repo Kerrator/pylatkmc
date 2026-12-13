@@ -42,7 +42,7 @@ int pykmc_out_write_row(PykmcOutWriter *w,
     if (!w || !w->fp) return -EINVAL;
     if (n_det) {
         fprintf(w->fp,
-                "%llu %.9e %.6e %d %.6e %.6e %.4f %d %d %llu %llu %llu\n",
+                "%llu %.17g %.17g %d %.6e %.6e %.4f %d %d %llu %llu %llu\n",
                 (unsigned long long)step,
                 time_s, dt_s, n_vac,
                 k_tot, k_event, Ea_eV,
@@ -53,7 +53,7 @@ int pykmc_out_write_row(PykmcOutWriter *w,
         return 0;
     }
     fprintf(w->fp,
-            "%llu %.9e %.6e %d %.6e %.6e %.4f %d %d\n",
+            "%llu %.17g %.17g %d %.6e %.6e %.4f %d %d\n",
             (unsigned long long)step,
             time_s, dt_s, n_vac,
             k_tot, k_event, Ea_eV,

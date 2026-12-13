@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from ._incremental_helpers import (
+    B1_STRESS_K,
     SP_VACANT,
     TEST_HASH,
     Kmcinit,
@@ -61,7 +62,7 @@ def test_every_step_oracle_1e4_steps_with_removal(
     oracle_lib: ctypes.CDLL, lasting_slab: Path
 ) -> None:
     lib = oracle_lib
-    with Sim(lib, lasting_slab, removal_every=1) as sim:
+    with Sim(lib, lasting_slab, removal_every=1, temperature=B1_STRESS_K) as sim:
         assert lib.inc_test_run(sim.h, N_STEPS) == 0
         assert lib.inc_test_steps(sim.h) == N_STEPS
         assert lib.inc_test_oracle_checks(sim.h) == N_STEPS
@@ -73,7 +74,10 @@ def test_oracle_does_not_change_the_trajectory(
     oracle_lib: ctypes.CDLL, slab: Path, tmp_path: Path
 ) -> None:
     on = runtime_lib(tmp_path, defines=(ON,))
-    with Sim(oracle_lib, slab, removal_every=1) as a, Sim(on, slab, removal_every=1) as b:
+    with (
+        Sim(oracle_lib, slab, removal_every=1, temperature=B1_STRESS_K) as a,
+        Sim(on, slab, removal_every=1, temperature=B1_STRESS_K) as b,
+    ):
         for step in range(100, 1401, 100):
             assert oracle_lib.inc_test_run(a.h, step) == 0
             assert on.inc_test_run(b.h, step) == 0

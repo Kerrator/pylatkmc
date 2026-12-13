@@ -19,9 +19,9 @@
  *
  *   5. r_tot = avail_sites_r_tot(as); if r_tot == 0 → trapped (-ENODATA)
  *
- *   6. (r1, r2) = rng_next2(); dt = -log(r2)/r_tot; target = r1*r_tot
+ *   6. Draw an integer ticket and select (proc, site)
  *
- *   7. avail_sites_select(as, target, &proc, &site) → picks (proc, site)
+ *   7. Draw r2 in (0, 1) and add -log(r2)/r_tot to dt
  *
  *   8. apply_event(ctx, proc, site)
  *      → calls apply_table[proc](st, lat, site) → HopOutcome
@@ -32,7 +32,7 @@
  *      If state_apply_actions rejects the event (a `before` mismatch, or
  *      the vacancy list is full) nothing is recorded: the (proc, site) is
  *      deleted from this step's table and 4-8 run again on what is left,
- *      with fresh r1, r2. dt adds -log(r2)/r_tot of every draw, each over
+ *      with fresh draws. dt adds -log(r2)/r_tot of every draw, each over
  *      the rates still in the table, so the wait is Exp(allowed rate), as in
  *      the neck veto; r_tot is that of the accepted draw. An emptied table is
  *      a trap (-ENODATA). The removal lasts this step only (incremental
@@ -67,6 +67,7 @@
 #include "kmc.h"
 
 #include <errno.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,6 +76,9 @@
 #include "../io/xyz_writer.h"
 #include "../io/pykmc_out.h"
 #include "detach.h"
+#ifdef PYLATKMC_OBSERVE
+#include "parting.h"
+#endif
 
 /* The generated proclist.h declares apply_table, rate_table, touchup_a,
  * pylatkmc_n_procs, etc. */
@@ -157,6 +161,26 @@ static int apply_event(KmcContext *ctx, int32_t proc, int32_t site)
     return 0;
 }
 
+_Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024 &&
+               FLT_EVAL_METHOD == 0, "KMC clock requires binary64 evaluation");
+#ifdef __FAST_MATH__
+#error "KMC TwoSum requires strict floating-point arithmetic"
+#endif
+
+static KmcTime two_sum(double left, double right)
+{
+    double sum = left + right;
+    double part = sum - left;
+    double error = (left - (sum - part)) + (right - part);
+    return (KmcTime){sum, error};
+}
+
+static KmcTime add_wait(KmcTime time, double wait)
+{
+    KmcTime sum = two_sum(time.hi, wait);
+    return two_sum(sum.hi, sum.lo + time.lo);
+}
+
 int kmc_step_once(KmcContext *ctx,
                   int32_t *out_proc, int32_t *out_site, double *out_dt)
 {
@@ -197,6 +221,7 @@ int kmc_step_once(KmcContext *ctx,
 
     /* 5. Total rate. */
     double r_tot = avail_sites_r_tot(ctx->as);
+    if (!isfinite(r_tot)) return -ERANGE;
 #ifdef PYLATKMC_INCREMENTAL_ORACLE
     /* After the update and before the RNG draws, and before the trap test so
      * that a wrongly empty table is a failure rather than a trap: an empty
@@ -208,18 +233,26 @@ int kmc_step_once(KmcContext *ctx,
 #endif
     if (r_tot <= 0.0) return -ENODATA;
 
-    double  dt = 0.0;   /* the waits of every draw this step, added */
+    KmcTime elapsed = {0};
+    KmcTime event_time = state_time(ctx->st);
     int32_t proc = -1, site = -1;
     for (;;) {
-        /* 6. Draw RNG. */
-        double r1, r2;
-        rng_next2(ctx->rng, &r1, &r2);
-        dt += -log(r2) / r_tot;
-        double target = r1 * r_tot;
-
-        /* 7. Select (proc, site). */
-        int rc = avail_sites_select(ctx->as, target, &proc, &site);
+        /* 6. Draw an exact process and site ticket. */
+        int rc = avail_sites_select(ctx->as, ctx->rng, rng_next_u64, &proc, &site);
         if (rc != 0) return rc;
+
+        /* 7. Draw a fresh wait after ticket rejection sampling. */
+        double dt = -log(rng_next_open(ctx->rng)) / r_tot;
+        KmcTime next_time = add_wait(event_time, dt);
+        if (!(dt > 0.0) || !isfinite(next_time.hi) || !isfinite(next_time.lo)
+            || kmc_time_compare(next_time, event_time) <= 0) {
+            fprintf(stderr, "kmc_step_once: clock failed to advance at step %llu "
+                    "(time=%.17g, residual=%.17g, wait=%.17g)\n",
+                    (unsigned long long)ctx->st->step, event_time.hi, event_time.lo, dt);
+            return -ERANGE;
+        }
+        elapsed = add_wait(elapsed, dt);
+        event_time = next_time;
 
 #ifdef PYLATKMC_REPLAY_ORDER
         rc = incremental_replay_site(ctx->inc, ctx->lat, ctx->st, ctx->af,
@@ -230,13 +263,19 @@ int kmc_step_once(KmcContext *ctx,
 #ifdef PYLATKMC_OBSERVE
         /* Stages the pre-event state for fixed-clock snapshots due before this
          * draw's time; they are written only once a draw is accepted. */
-        rc = observe_before_event(ctx->obs, ctx->st, ctx->st->time_s + dt);
+        if (ctx->st->parting)
+            parting_selection(ctx->st->parting, event_time, proc, site,
+                              pylatkmc_rate_table[proc].is_electrochemical);
+        rc = observe_before_event(ctx->obs, ctx->st, event_time);
         if (rc != 0) return rc;
 #endif
 
         /* 8. Apply. */
         if (apply_event(ctx, proc, site) == 0) break;
 
+#ifdef PYLATKMC_OBSERVE
+        if (ctx->st->parting) parting_reject(ctx->st->parting);
+#endif
         /* Rejected: take it out of the table and draw the step again. Each
          * pass removes one enrolment, so the loop ends. */
         if (!g_reject_warning_emitted) {
@@ -255,23 +294,26 @@ int kmc_step_once(KmcContext *ctx,
 #endif
         avail_sites_refresh_cum_rates(ctx->as);
         r_tot = avail_sites_r_tot(ctx->as);
+        if (!isfinite(r_tot)) return -ERANGE;
         if (r_tot <= 0.0) return -ENODATA;
     }
 
     /* 9. Tick. */
-    ctx->st->time_s += dt;
+    ctx->st->time_s = event_time.hi;
+    ctx->st->time_lo_s = event_time.lo;
     ctx->st->step   += 1;
 
 #ifdef PYLATKMC_OBSERVE
     /* The accepted event only: its staged snapshots, then one count, before
      * any detached removal. */
+    if (ctx->st->parting) parting_end_event(ctx->st->parting);
     int obs_rc = observe_after_event(ctx->obs, ctx->st, proc);
     if (obs_rc != 0) return obs_rc;
 #endif
 
     if (out_proc) *out_proc = proc;
     if (out_site) *out_site = site;
-    if (out_dt)   *out_dt   = dt;
+    if (out_dt)   *out_dt   = elapsed.hi;
     return 0;
 }
 
@@ -355,11 +397,11 @@ int kmc_run(KmcContext *ctx)
 #ifdef PYLATKMC_OBSERVE
         /* sample_after_max_time: past the horizon, stop only at a native
          * sample step, so the last frame written lies beyond max_time_s. */
-        if (cfg->max_time_s > 0 && ctx->st->time_s >= cfg->max_time_s
+        if (cfg->max_time_s > 0 && kmc_time_vs_target(state_time(ctx->st), cfg->max_time_s) >= 0
             && (cfg->stop_rule != KMC_STOP_SAMPLE_AFTER_MAX_TIME
                 || ctx->st->step % cfg->sample_every == 0)) break;
 #else
-        if (cfg->max_time_s > 0 && ctx->st->time_s >= cfg->max_time_s) break;
+        if (cfg->max_time_s > 0 && kmc_time_vs_target(state_time(ctx->st), cfg->max_time_s) >= 0) break;
 #endif
 
         int32_t proc_done = -1, site_done = -1;
@@ -387,6 +429,12 @@ int kmc_run(KmcContext *ctx)
             }
         }
 
+#ifdef PYLATKMC_OBSERVE
+        if (ctx->st->parting) {
+            last_rc = parting_after_step(ctx->st->parting, ctx->st);
+            if (last_rc) break;
+        }
+#endif
         if (cfg->sample_every > 0 && (ctx->st->step % cfg->sample_every) == 0) {
             if (xyz.fp) xyz_write_frame(&xyz, ctx->st);
             if (out_log.fp) {
@@ -418,8 +466,7 @@ int kmc_run(KmcContext *ctx)
 
     /* Lost native output (trajkmc.xyz, pykmc.out) fails the run in every
      * build, observing or not: a write that failed is sticky in ferror, and
-     * buffered rows show only at the flush in fclose. A trap ends a run
-     * normally (exit 0), so it must not hide that: -EIO replaces -ENODATA as
+     * buffered rows show only at the flush in fclose. -EIO replaces -ENODATA as
      * it replaces 0; any other failure keeps its own code. */
     int xyz_rc = xyz_close(&xyz);
     int log_rc = pykmc_out_close(&out_log);

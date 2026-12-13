@@ -1,0 +1,73 @@
+# nicr_sharedhop_cr — shared-hop dealloying control (UNENE comparison against Au-Ag Erlebacher).
+#
+# One change from the tier-1 species-split model (Pub 4 tier1_nicr_w9): BOTH species hop with the
+# SAME barrier table, the Cr pooled F4 fit of that alloy (Pub 4 F4-Cr: Ea_old = -0.17757 + 0.17741 n).
+# The shared table is species-blind, which is the part of the comparison that matches Erlebacher.
+# Erlebacher's n*E_b has no intercept (Ea(1) = 0.15 eV). This fit has a negative intercept, and
+# low-coordination barriers are floored:
+#   Ea(n) = max(Ea_old(n), 0.22),  Ea_old(n) = max(0, -0.17757 + 0.17741*n),  n = 12 - nv1.
+# The floor is Fu & Tsong 2000, field-ion microscopy: Ni adatom on Ni(111), 0.22 +/- 0.02 eV.
+# It is a Ni value standing in for Cr until computed low-n barriers exist (interim). Only n = 3, 2, 1
+# (nv1 = 9, 10, 11) can move; nv1 = 1..8 stay on Ea_old. For this fit nv1=9 is already above the
+# floor. Everything else is the tier-1 w9 model:
+#   - NN surface hops, both species, buckets nv1 = 1..11, nu = 1e13 s^-1.
+#     This table: nv1=9 stays 0.35466 eV; nv1=10 0.17725 -> 0.22000 eV;
+#     nv1=11 0.00000 -> 0.22000 eV.
+#   - Cr dissolution ONLY (Ni never dissolves), k = nu_E*exp(-(E_bare - phi)/kBT),
+#     E_bare = sum eps(Cr, nbr) over occupied 1NN, window n = 1..9, clamped law
+#   - no redeposition, no exchange moves, no bulk vacancy source,
+#     hop landing-site gate on (rate_data.hop_min_final_coordination = 1)
+#
+# Run notes: build slabs with tools/build_initial_config.py --composition Ni<a>_Cr<b> (a slab of the
+# wrong alloy runs with none of the dissolver at all), patch the bottom 2 layers to Ni, set
+# physics.max_dissolution_events above the dissolvable atom count (default 0 => 4 events), and
+# keep detached removal off (production default; the landing gate does not make removal safe).
+# Decode proc_id with THIS proclist: the hop blocks may sit
+# in a different order from the species-split tier-1 models'.
+#
+# Regenerate ONLY with this (pylatkmc-gen skips the unknown family hop_cr, so it emits NO hops,
+# and it lets Ni dissolve too):
+#   python tools/gen_mapped_hop_model.py models/nicr_sharedhop_cr/nicr_sharedhop_cr.kmcspec.toml --hop hop_cr=Ni,Cr --dissolver Cr
+
+name    = "nicr_sharedhop_cr"
+lattice = "fcc"
+
+species = ["Vacant", "Ni", "Cr"]
+
+[[shells]]
+name = "nn1"
+cutoff_mult = 1.05
+
+[[shells]]
+name = "nn2"
+cutoff_mult = 1.50
+
+# vestigial in v0.3 (loader requires it; nothing consumes it)
+[[key.axes]]
+name = "mover_species"
+kind = "enum"
+max  = 2
+skip_vacant = true
+
+[[key.axes]]
+name  = "n_vac_nn1"
+kind  = "count"
+shell = "nn1"
+match = "vac"
+max   = 8
+
+[rate_data]
+family_table    = "data/hop_table_shared_cr.csv"
+temperature_K   = 623.0          # campaign T; runtime T comes from input.ini (rates are runtime-evaluated)
+k0_Hz           = 1.0e13
+prefactor_style = "constant"
+hop_min_final_coordination = 1  # mover keeps >= 1 occupied 1NN at the landing site
+
+[dissolution]
+enabled          = true
+epsilon_table    = "data/epsilon_table_tier1_nicr_w9.toml"
+nu_E_Hz          = 1.0e4
+default_phi_eV   = 0.0
+min_coordination = 1
+max_coordination = 9
+shell            = "1nn"

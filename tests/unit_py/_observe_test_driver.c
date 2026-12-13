@@ -48,7 +48,7 @@ int drv_before(double time_s, uint64_t step, double next_time_s)
 {
     st.time_s = time_s;
     st.step = step;
-    return observe_before_event(obs, &st, next_time_s);
+    return observe_before_event(obs, &st, (KmcTime){next_time_s, 0});
 }
 
 void drv_set_species(uint8_t sp) { species[0] = sp; }

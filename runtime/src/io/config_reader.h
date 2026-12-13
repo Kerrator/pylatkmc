@@ -57,6 +57,11 @@ typedef struct {
     uint64_t observe_event_counts;      /* [observe] event_counts (0/1) */
     uint64_t observe_fixed_clock_count; /* [observe] fixed_clock_count */
     double   observe_fixed_clock_hz;    /* [observe] fixed_clock_hz */
+    int write_log, write_xyz, frozen_base, parting, snapshots;
+    int n_targets;
+    double targets[256];
+    const char *input_path;
+    const char *binary_path;
     int      stop_rule;                 /* [run] stop_rule: a KmcStopRule (kmc.h); any other
                                          * value fails input_config_load (-EINVAL) */
 #endif

@@ -57,6 +57,17 @@ easily express — they get their ν₀ from `trajectory_recovery` (real concert
 > `surface_subsurface_exchange_up`/`_down` are now gated too. The v0.3 translator emitted them
 > as single-atom interlayer hops at the exchange's barrier and ν₀, and the family CSV has no
 > second-mover geometry to do better. True exchanges are left to the species-resolved path.
+>
+> **2026-12 `[exchange]` (separate, opt-in).** The spec-level `[exchange]` family
+> (`pylatkmc/exchange.py`, family id `surface_exchange`) is NOT one of the catalogue families
+> above and does not un-gate them. It is an analytical species swap: an exposed atom (>=
+> `min_vacant_nn1` Vacant 1NN) exchanges labels with a 1NN atom of the other species of a pair
+> in the layer directly below (`NC_NN1_DOWN_*`), both orientations at one fixed rate
+> `prefactor_Hz * exp(-Ea_eV/kT)`, independent of coordination. Two actions, no vacancy moves.
+> Observation channels `surface_exchange_<sp>_up` (the species that moves up). Only
+> `nicr_sharedhop_cr_mehl001_m3x141` / `_m3x120` enable it. Their default barrier (1.41 eV) is the
+> EAM (NiFeCr LKB2017) adatom place-exchange A4x barrier on Ni(100) (Cr 1.413 eV, Ni 1.434 eV),
+> the closest computed exchange path, not the subsurface-swap geometry the family models.
 
 ---
 

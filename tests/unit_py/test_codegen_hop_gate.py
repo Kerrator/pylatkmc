@@ -3,7 +3,7 @@
 `rate_data.hop_min_final_coordination` (m) flows spec -> translate_all ->
 proclist.c, and proclist.h gains `#define PYLATKMC_HOP_MIN_FINAL_COORDINATION m`
 only when the EMITTED Processes actually carry the gate on every hop. With the
-gate off (m = 0, every in-repo model) both files stay byte-identical.
+gate off (m = 0) both files stay byte-identical.
 """
 
 from __future__ import annotations

@@ -41,8 +41,12 @@ prefactors); **the core never imports it**. Install via `pip install -e ".[inges
 | `ni_example` | self-contained pure-Ni demo; **vendors** its catalogue in `data/` | **yes** — start here |
 | `ni_fe_cr_v1` | production Ni-Fe-Cr | **yes** — vendors `data/rate_lookup_table_family.csv`, a byte-identical copy of `ni_example`'s pure-Ni table (no Fe/Cr rows yet) |
 | `ni_dissolution_demo` | electrochemical dissolution demo; reuses `ni_fe_cr_v1`'s catalogue for hops + an analytical `[dissolution]` family from a local `epsilon_table.toml` | **yes** — `family_table` points at `../ni_fe_cr_v1/data/` |
+| `nife_sharedhop`, `nicr_sharedhop`, `nife_sharedhop_fe`, `nicr_sharedhop_cr` | dealloying controls: tier-1 NiFe / NiCr w9 models with ONE hop table for both species (the alloy's Ni F4 fit, or for the `_fe` / `_cr` models the dissolver's own Fe / Cr fit); only Fe / Cr dissolves. The two NiCr models floor hop barriers at 0.22 eV for n = 1, 2, 3 (Fu & Tsong 2000 Ni adatom, interim stand-in for Cr) and set `hop_min_final_coordination = 1` | **yes, but only with** `tools/gen_mapped_hop_model.py` (command in each spec header) — `pylatkmc-gen build` skips the unknown hop family (`hop_ni`/`hop_fe`/`hop_cr`; no hops at all) and lets Ni dissolve |
+| `nicr_sharedhop_cr_ctrlhop`, `nicr_sharedhop_cr_hybridhop` | DIAGNOSTIC variants of `nicr_sharedhop_cr` for the parting-limit ratio scan; only the hop table differs. `ctrlhop` uses the Au-Ag control law Ea = 0.3115 n for every bucket; `hybridhop` keeps the floored Cr F4 law for n <= 4 and uses 0.3115 n for n >= 5. Not campaign models | same as above (`--hop hop_cr=Ni,Cr --dissolver Cr`, command in each spec header) |
+| `nicr_sharedhop_cr_mehl001`, `nicr_sharedhop_cr_slope032` | DIAGNOSTIC variants of `nicr_sharedhop_cr` for the parting-limit composition scan: floored Cr F4 for n <= 4 and a steeper n >= 5 law from the Mehl 1999 Ni(001) EAM fit (0.322 eV per in-plane neighbour); `mehl001` uses its 0.610 eV isolated-adatom term (0.610 + 0.322 (n - 4)), `slope032` is continuous at n = 4 (0.53207 + 0.322 (n - 4)). Not campaign models | same as above (`--hop hop_cr=Ni,Cr --dissolver Cr`, command in each spec header) |
+| `nicr_sharedhop_cr_mehl001_m3x141`, `nicr_sharedhop_cr_mehl001_m3x120` | DIAGNOSTIC variants of `nicr_sharedhop_cr_mehl001` (move-ablation arm M3): mehl001 plus the opt-in `[exchange]` family (`pylatkmc/exchange.py`), an exposed atom (>= 1 Vacant 1NN) swapping labels with a 1NN atom of the other species (Ni/Cr) in the layer below, both orientations at `Ea_eV` = 1.41 (EAM A4x adatom exchange on Ni(100)) / 1.20 eV (sensitivity), `prefactor_Hz` = 1e13, coordination-independent. Not campaign models | same as above (`--hop hop_cr=Ni,Cr --dissolver Cr`, command in each spec header) |
 
-All three also **compile** standalone from their committed `generated/` proclist. The catalogue
+All of them also **compile** standalone from their committed `generated/` proclist. The catalogue
 producer, [PyKMC_Analysis](https://github.com/Kerrator/PyKMC_Analysis), is a separate public repo
 whose outputs (`rate_lookup_table_family.csv`, `audit_log.csv`, …) are git-ignored, per-user files;
 never point a spec at a sibling checkout — copy a refreshed table into `models/<m>/data/` and commit
@@ -79,7 +83,7 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   makes void reads a no-op). Three docstrings still say `-1` (`lattice.h`, `coord_codes.h`) — they
   are wrong; **don't** change the sentinel to match them (→ out-of-bounds / corruption).
 - **Hops ignore the landing site unless the gate is on.** `rate_data.hop_min_final_coordination =
-  m` (strict int 0..11, **default 0 = off**; every in-repo model is off) gives each hop one
+  m` (strict int 0..11, **default 0 = off**; `nicr_sharedhop` and `nicr_sharedhop_cr` set 1, every other in-repo model is off) gives each hop one
   `ShellCondition(NC_ANCHOR, 1nn, "Occupied", op='ge')` at `>= m+1` (1NN direction) or `>= m`
   (2NN): the mover keeps >= m occupied 1NN at the landing site, excluding its origin. Ungated,
   atoms hop onto sites with 0 occupied neighbours and freeze there. `RateData` accepts unknown keys,
@@ -121,7 +125,8 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   default `overpotential_phi_eV=0` ⇒ effectively no dissolution at all. **`detached_removal_every
   = K > 0` removes the cap**: `replica.c` then sizes the vac list to every site
   (`INITCONFIG_VAC_CAPACITY_ALL`), so `max_dissolution_events` is ignored and nothing is ever
-  rejected for a full list. To exercise (or rely on) the cap, run with K = 0. The budget
+  rejected for a full list. Parting also reserves every site, even with K = 0. To exercise
+  the cap, run with K = 0 and parting off. The budget
   saturates, never wraps: the list holds at most n_sites, so any budget >= n_sites -
   n_vac_initial (and any value >= 2^31, which `replica.c` maps to the sentinel) means every
   site. `INITCONFIG_VAC_CAPACITY_ALL` is `INT32_MAX`, so the sentinel and a huge budget agree.
@@ -148,6 +153,7 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   gets `clamped`; `DissolutionSpec` forbids unknown keys, so a misspelt one fails to load. Editing the template moves the header goldens in
   `test_dissolution_rate_law.py` (default = pre-`rate_law` header; `tafel_ceiling` = the 6db9eb6
   Pub 3 A12 pin's header) — re-baseline only on purpose.
+- **`[exchange]` (opt-in, default absent) is a species swap, not a hop.** `ExchangeSpec` has no defaults and forbids unknown keys; `codegen.build_processes` and `tools/gen_mapped_hop_model.py` append its 8 Processes after dissolution (anchor = upper atom, partner = `NC_NN1_DOWN_*`, gate `ANCHOR 1nn Vacant >= min_vacant_nn1`). Exposure counts Vacant sites only, so an atom of a full top lattice layer (no up neighbours) never exchanges. `min_vacant_nn1 >= 1` keeps every eligible anchor inside the active filter; both swapped sites go through `state_apply_actions`, so the incremental rebuild covers them (oracle-tested in `test_exchange.py`). Exchanges return `HopOutcome` (-1, -1), like dissolution, and trigger the one-time MSD note.
 - **`key.axes` / rate-cube machinery is validated but VESTIGIAL.** `spec.py` still enforces
   `Key/KeyAxis`, the permanent `site_class`/`direction` axes, and `n_cube_entries()`, and the
   loader **requires** a `[[key.axes]]` block — but the translator → IR → decision-tree path drives
@@ -157,7 +163,7 @@ and the deleted `.agents/AGENT.md` claim rates are baked-per-T and that a T-mism
   axes.
 - **Observation hooks (`-DPYLATKMC_OBSERVE`, default OFF) must leave OFF builds untouched.** An
   OFF Release binary is sha256-identical to the off-build of `OFF_BASE` in
-  `tests/unit_py/test_incremental_build.py` (now `37720a8`, the last commit that changed the off
+  `tests/unit_py/test_incremental_build.py` (now `d1384b0`, the last commit that changed the off
   runtime on purpose), and passing `-DPYLATKMC_OBSERVE=OFF` builds the same binary as omitting
   it. That holds because every use is under
   `#ifdef PYLATKMC_OBSERVE`, `observe.c` is empty without it, and the channel table at the end of
@@ -211,9 +217,9 @@ ruff check pylatkmc/ tests/ tools/ && mypy pylatkmc/     # ruff = hard gate; myp
   (`docs/HOW_IT_WORKS.md`, "Observation hooks"). `pykmc.out` columns (space-delimited, 9):
   `step time_s dt_s n_vac k_tot k_event Ea_eV proc_id site` — **no** motif/direction column.
   Full INI key list: `set_key` in `runtime/src/io/config_reader.c`.
-- Exit status (`runtime/src/main.c`, the same on every rank): **0** = every replica completed
-  or trapped. A trap (`run_rc` = `-ENODATA`, no event left) still exits 0 but **is counted in
-  `n_failed`**, so read `run_rc`, not just the status. A run (trapped or not) that lost native
+- Exit status (`runtime/src/main.c`, the same on every rank): **0** = every replica completed.
+  A trap (`run_rc` = `-ENODATA`, no event left) exits 1 and counts in `n_failed`.
+  A run (trapped or not) that lost native
   output — a failed write, flush or close of `trajkmc.xyz`/`pykmc.out` (checked at the end of
   `kmc_run` in every build; OBSERVE builds that observe also check at each sample) or of the
   per-rank `summary.json` — is `-EIO`, so it exits 1; so is a failed observation file close.

@@ -65,9 +65,10 @@ OFF = "-DPYLATKMC_INCREMENTAL=OFF"
 #   dcb3aed  lost native output and a lost summary.json are -EIO in every
 #            build (xyz_writer.c, pykmc_out.c, kmc.c, replica.c).
 #   37720a8  pykmc.out's k_event is the selection rate, override included
-#            (kmc.c). The commits after it change only OBSERVE-only code,
-#            Python and fixtures, so the off-build is that program.
-OFF_BASE: str | None = "37720a806fd93672b447a38fe2d7257fb030094d"
+#            (kmc.c).
+#   57cf96c  Integer process tickets and a strictly advancing event clock.
+#   d1384b0  TwoSum accumulates each draw in a compensated event clock.
+OFF_BASE: str | None = "d1384b06bdf96cd3b14e12cadcbf13348e43cde3"
 BUILD_INPUTS = ("CMakeLists.txt", "runtime")
 
 
@@ -149,6 +150,13 @@ def base_binary(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_off_build_is_sha256_identical_to_base(off_binary: Path, base_binary: Path) -> None:
     assert _sha256(off_binary) == _sha256(base_binary)
+
+
+def test_default_build_matches_explicit_observe_off(
+    tree: Path, tmp_path: Path, off_binary: Path
+) -> None:
+    explicit = build(tree, tmp_path / "explicit_off", "-DPYLATKMC_OBSERVE=OFF")
+    assert _sha256(off_binary) == _sha256(explicit)
 
 
 def test_off_build_writes_no_provenance(off_binary: Path) -> None:

@@ -348,12 +348,11 @@ def _declare(lib: ctypes.CDLL) -> None:
         "active_filter_compute_static": (None, [VP, VP]),
         "active_filter_free": (None, [VP]),
         "rng_seed": (None, [VP, ctypes.c_uint64, ctypes.c_uint32]),
+        "rng_next_double": (ctypes.c_double, [VP]),
         "pylatkmc_test_state_size": (ctypes.c_size_t, []),
         "pylatkmc_test_state_last_apply_rc_offset": (ctypes.c_size_t, []),
-        "rng_next2": (
-            None,
-            [VP, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double)],
-        ),
+        "rng_next_open": (ctypes.c_double, [VP]),
+        "rng_next_u64": (ctypes.c_uint64, [VP]),
         "avail_sites_r_tot": (ctypes.c_double, [VP]),
         "touchup_a": (None, [VP, VP, VP, ctypes.c_int]),
         "kmc_step_once": (
@@ -399,6 +398,7 @@ class _CState(ctypes.Structure):
         ("n_dissolution", ctypes.c_uint64),
         ("n_detached_removed", ctypes.c_uint64 * 4),
         ("last_apply_rc", I32),
+        ("time_lo_s", ctypes.c_double),
     ]
 
 
@@ -981,10 +981,55 @@ def test_rejected_event_leaves_no_trace(runtime, name, z, moved) -> None:
         loop.close()
 
 
+@pytest.mark.parametrize("exhausted", [False, True])
+def test_maximum_wait_uniform_cannot_freeze_clock(
+    runtime: Callable[[str, int], _Runtime], exhausted: bool
+) -> None:
+    rt = runtime("unguarded", 0)
+    for p, name in enumerate(rt.names):
+        rt.lib.avail_sites_set_rate(rt.as_, p, float(name == "hop__nn1_down_pp__ni"))
+    species = [SP_NI] * SLAB.n
+    species[SLAB.at(NX - 1, NY - 1, TOP)] = SP_VACANT
+    loop = _Loop(rt, species, seed=3)
+    try:
+        st = _CState.from_address(loop.st)
+        st.step, st.time_s, st.time_lo_s = (1, 2.0**60, 2.0) if exhausted else (1, 2.0, 0.0)
+        # One unit ticket consumes no words. rotl(UINT64_MAX, 23) is all ones.
+        loop.rng[:] = [0, 0, 0, 2**64 - 1]
+        reference = type(loop.rng)(*loop.rng)
+        u = rt.lib.rng_next_open(reference)
+        assert u == math.nextafter(1.0, 0.0)
+        assert -math.log(u) > 0 and st.time_s - math.log(u) == st.time_s
+        result = rt.lib.kmc_step_once(loop.ctx, None, None, None)
+        assert list(loop.rng) == list(reference)
+        if exhausted:
+            assert result == -errno.ERANGE
+            assert (st.step, st.time_s, st.time_lo_s) == (1, 2.0**60, 2.0)
+            assert list(loop.species) == species
+        else:
+            assert result == 0
+            assert (st.step, st.time_s, st.time_lo_s) == (2, 2.0, -math.log(u))
+            assert list(loop.species) != species
+        assert rt.lib.avail_sites_r_tot(rt.as_) == 1.0
+    finally:
+        loop.close()
+
+
+def test_zero_wait_draw_preserves_selection(runtime: Callable[[str, int], _Runtime]) -> None:
+    lib = runtime("unguarded", 0).lib
+    state = (ctypes.c_uint64 * 4)(0, 0, 1, 0)
+    reference = type(state)(*state)
+    assert lib.rng_next_double(reference) == lib.rng_next_double(reference) == 0.0
+    expected = lib.rng_next_double(reference)
+    assert lib.rng_next_u64(state) == 0
+    assert 0.0 < lib.rng_next_open(state) == expected < 1.0
+    assert list(state) == list(reference)
+
+
 def test_rejected_event_is_removed_and_the_step_drawn_again(runtime) -> None:
     """Five enrolled events, three of which are rejected (hop up x 2, rev x 1)
     and two accepted (hop down x 2). Over many seeds the step equals this rule,
-    worked out here from the same RNG stream: draw (r1, r2); if the event is
+    worked out here from the same RNG stream: draw (ticket, r2); if the event is
     rejected remove it and draw both again. dt adds -log(r2) / r_tot of every
     draw, each over the rates still in the table, which makes the wait
     Exp(allowed rate) as in the neck veto; the total rate left is the accepted
@@ -1002,13 +1047,16 @@ def test_rejected_event_is_removed_and_the_step_drawn_again(runtime) -> None:
     for seed in range(100):
         rng = (ctypes.c_uint64 * 4)()
         rt.lib.rng_seed(rng, seed, 0)
-        r1, r2 = ctypes.c_double(), ctypes.c_double()
         counts, n_rejected, want_dt = [2, 2, 1], 0, 0.0
         while True:
             r_tot = sum(k * c for k, c in zip(rates, counts))
-            rt.lib.rng_next2(rng, ctypes.byref(r1), ctypes.byref(r2))
-            want_dt += -math.log(r2.value) / r_tot
-            left, pick = r1.value * r_tot, 0
+            # One ticket unit is 0.5 Hz, including after a rejection.
+            total = int(2 * r_tot)
+            mask = (1 << (total - 1).bit_length()) - 1
+            while (ticket := rt.lib.rng_next_u64(rng) & mask) >= total:
+                pass
+            want_dt += -math.log(rt.lib.rng_next_open(rng)) / r_tot
+            left, pick = ticket / 2, 0
             while left >= rates[pick] * counts[pick]:
                 left -= rates[pick] * counts[pick]
                 pick += 1

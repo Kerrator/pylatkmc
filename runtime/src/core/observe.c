@@ -34,8 +34,8 @@ struct Observe {
     int32_t   n_sites;
     uint8_t  *pre_species;  /* n_sites, allocated when fc_count > 0 */
     uint64_t  pre_step;
-    double    pre_time_s;
-    double    draw_time_s;  /* event time of the latest draw this step */
+    KmcTime   pre_time_s;
+    KmcTime   draw_time_s;  /* event time of the latest draw this step */
     int       staged;
 
     FILE     *counts_fp;    /* event_counts.csv */
@@ -126,7 +126,7 @@ int observe_open(Observe **out, const ObserveConfig *cfg, const Lattice *lat)
             fputs("target_s,state_step,state_since_s,next_event_s\n", o->clock_fp);
             rc = stream_ok(o->clock_fp);
         }
-        if (rc == 0) {
+        if (rc == 0 && !cfg->suppress_xyz) {
             char path[1024];
             int n = snprintf(path, sizeof path, "%s/fixed_clock.xyz", cfg->out_dir);
             if (n < 0 || n >= (int)sizeof path) rc = -EINVAL;
@@ -143,7 +143,7 @@ int observe_open(Observe **out, const ObserveConfig *cfg, const Lattice *lat)
     return 0;
 }
 
-int observe_before_event(Observe *o, const State *st, double next_time_s)
+int observe_before_event(Observe *o, const State *st, KmcTime next_time_s)
 {
     if (!o) return 0;
     /* Called before every apply attempt of a step: a rejected draw leaves the
@@ -156,15 +156,15 @@ int observe_before_event(Observe *o, const State *st, double next_time_s)
     double target = (double)o->fc_next / o->fc_hz;
     /* The state holds over [st->time_s, next_time_s). At an exact tie
      * (target == next_time_s) the event is applied first. */
-    if (target >= next_time_s) return 0;
-    if (st->time_s > target) {
+    if (kmc_time_vs_target(next_time_s, target) <= 0) return 0;
+    if (kmc_time_vs_target(state_time(st), target) > 0) {
         fprintf(stderr, "observe: fixed-clock target %.17g s already passed "
                         "(state time %.17g s)\n", target, st->time_s);
         return -ERANGE;
     }
     memcpy(o->pre_species, st->species, (size_t)o->n_sites);
     o->pre_step   = st->step;
-    o->pre_time_s = st->time_s;
+    o->pre_time_s = state_time(st);
     o->staged     = 1;
     return 0;
 }
@@ -176,14 +176,15 @@ static int write_staged(Observe *o, const State *st)
     State pre = *st;          /* shallow: only species, step and time differ */
     pre.species = o->pre_species;
     pre.step    = o->pre_step;
-    pre.time_s  = o->pre_time_s;
+    pre.time_s  = o->pre_time_s.hi;
+    pre.time_lo_s = o->pre_time_s.lo;
     o->staged = 0;
     while (o->fc_next <= o->fc_count) {
         double target = (double)o->fc_next / o->fc_hz;
-        if (target >= o->draw_time_s) break;
-        if (xyz_write_frame(&o->xyz, &pre) != 0) return -EIO;
+        if (kmc_time_vs_target(o->draw_time_s, target) <= 0) break;
+        if (o->xyz.fp && xyz_write_frame(&o->xyz, &pre) != 0) return -EIO;
         fprintf(o->clock_fp, "%.17g,%llu,%.17g,%.17g\n", target,
-                (unsigned long long)pre.step, pre.time_s, o->draw_time_s);
+                (unsigned long long)pre.step, pre.time_s, o->draw_time_s.hi);
         if (o->counts_fp) write_counts_row(o, "fixed", target, &pre);
         if (stream_ok(o->xyz.fp) || stream_ok(o->clock_fp) || stream_ok(o->counts_fp))
             return -EIO;
@@ -216,6 +217,15 @@ int observe_close(Observe *o, const State *st)
 {
     if (!o) return 0;
     int rc = 0;
+    /* No later draw is needed to resolve a target exactly at stop. */
+    if (st && o->fc_next <= o->fc_count &&
+        kmc_time_vs_target(state_time(st), (double)o->fc_next / o->fc_hz) == 0) {
+        if (o->xyz.fp && xyz_write_frame(&o->xyz, st)) rc = -EIO;
+        fprintf(o->clock_fp, "%.17g,%llu,%.17g,\n", st->time_s,
+                (unsigned long long)st->step, st->time_s);
+        if (o->counts_fp) write_counts_row(o, "fixed", st->time_s, st);
+        ++o->fc_written;
+    }
     if (o->counts_fp && st) write_counts_row(o, "stop", st->time_s, st);
     if (stream_close(&o->counts_fp)) rc = -EIO;
     if (stream_close(&o->clock_fp))  rc = -EIO;
@@ -245,11 +255,16 @@ void observe_write_summary(const Observe *o, FILE *fp)
             o->event_counts, (unsigned long long)o->fc_count,
             o->fc_count > 0 ? o->fc_hz : 0.0,
             (unsigned long long)o->fc_written, (int)PYLATKMC_N_CHANNELS);
+    observe_write_channels(o, fp);
+    fprintf(fp, "},\n    \"total_events\": %llu\n  },\n",
+            (unsigned long long)observe_total_events(o));
+}
+
+void observe_write_channels(const Observe *o, FILE *fp)
+{
     for (int c = 0; c < PYLATKMC_N_CHANNELS; ++c)
         fprintf(fp, "%s\"%s\": %llu", c ? ", " : "", pylatkmc_channel_names[c],
                 (unsigned long long)o->counts[c]);
-    fprintf(fp, "},\n    \"total_events\": %llu\n  },\n",
-            (unsigned long long)observe_total_events(o));
 }
 
 void observe_free(Observe *o)

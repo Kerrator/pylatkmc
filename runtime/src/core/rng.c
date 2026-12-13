@@ -41,7 +41,10 @@ double rng_next_double(Rng *rng) {
     return (rng_next_u64(rng) >> 11) * (1.0 / (double)(1ULL << 53));
 }
 
-void rng_next2(Rng *rng, double *r1, double *r2) {
-    *r1 = rng_next_double(rng);
-    *r2 = rng_next_double(rng);
+double rng_next_open(Rng *rng) {
+    double u;
+    do {
+        u = rng_next_double(rng);
+    } while (u == 0.0);
+    return u;
 }

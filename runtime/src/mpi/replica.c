@@ -11,6 +11,10 @@
 #include <mpi.h>
 
 #include "kmc.h"
+#ifdef PYLATKMC_OBSERVE
+#include "parting.h"
+#include "parting_manifest.h"
+#endif
 #include "lattice.h"
 #include "state.h"
 #include "avail_sites.h"
@@ -31,6 +35,13 @@
 #define PYLATKMC_REBUILD_MODE "incremental_replay_order"
 #else
 #define PYLATKMC_REBUILD_MODE "incremental"
+#endif
+
+#ifdef PYLATKMC_OBSERVE
+void replica_print_identity(void)
+{
+    printf("%s %s %s\n", PARTING_MODEL, PYLATKMC_BUILD_HASH, PYLATKMC_REBUILD_MODE);
+}
 #endif
 
 static void write_rebuild_metadata(FILE *fp)
@@ -83,6 +94,13 @@ int replica_init(ReplicaContext *rep, const InputConfig *cfg, int rank, int nran
     snprintf(rep->out_dir, sizeof(rep->out_dir),
              "%s/replica_%04d", cfg->output_root, rank);
     int rc = ensure_dir(cfg->output_root); if (rc != 0 && rc != -EEXIST) return rc;
+#ifdef PYLATKMC_OBSERVE
+    /* An analysis run must own a fresh directory, even when XYZ is off. */
+    if (cfg->parting) {
+        if (mkdir(rep->out_dir, 0755)) return -errno;
+        return 0;
+    }
+#endif
     /* Both summaries are written only at the end of a run. Delete an earlier
      * run's now, or it would read as this run's result if this one fails. The
      * aggregate goes first, so it is gone even if this rank's folder is bad. */
@@ -145,6 +163,7 @@ static int write_per_rank_summary(const char *path, const ReplicaContext *rep,
      * byte-identical to a build without PYLATKMC_OBSERVE. */
     if (cfg->stop_rule == KMC_STOP_SAMPLE_AFTER_MAX_TIME)
         fputs("  \"stop_rule\": \"sample_after_max_time\",\n", fp);
+    if (cfg->parting) fputs("  \"parting_schema\": 3,\n", fp);
     observe_write_summary(obs, fp);
 #endif
     fprintf(fp,
@@ -195,6 +214,9 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
          || cfg->max_dissolution_events >= (uint64_t)INITCONFIG_VAC_CAPACITY_ALL)
             ? INITCONFIG_VAC_CAPACITY_ALL
             : (int32_t)cfg->max_dissolution_events;
+#ifdef PYLATKMC_OBSERVE
+    if (cfg->parting) extra_vac = INITCONFIG_VAC_CAPACITY_ALL;
+#endif
     int rc = initconfig_load(cfg->initconfig_path, &lat, &st, extra_vac);
     if (rc != 0) {
         fprintf(stderr, "[rank %d] initconfig_load(%s) failed: %d\n",
@@ -218,6 +240,16 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
         state_free(&st); lattice_free(&lat);
         return rc;
     }
+#ifdef PYLATKMC_OBSERVE
+    if (cfg->frozen_base) {
+        st.frozen_base = 1;
+        rc = avail_sites_freeze_base(as, &lat);
+        if (rc) {
+            avail_sites_free(as); state_free(&st); lattice_free(&lat);
+            return rc;
+        }
+    }
+#endif
     /* Seed per-proc rates from the generated rate_table. The table stores
      * {prefactor_Hz, Ea_eV, is_electrochemical}; the rate is computed HERE from
      * the runtime temperature (cfg->temperature_K) and overpotential
@@ -293,10 +325,13 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
                rep->rank, (unsigned long long)cfg->detached_removal_every);
 
 #ifdef PYLATKMC_OBSERVE
+    if (!cfg->write_log) run_cfg.log_path = NULL;
+    if (!cfg->write_xyz) run_cfg.traj_path = NULL;
     /* Observation streams (all keys off: ctx.obs stays NULL, no files). */
     ObserveConfig obs_cfg = {
         .out_dir           = rep->out_dir,
-        .event_counts      = cfg->observe_event_counts,
+        .event_counts      = cfg->observe_event_counts || cfg->parting,
+        .suppress_xyz      = !cfg->write_xyz,
         .fixed_clock_count = cfg->observe_fixed_clock_count,
         .fixed_clock_hz    = cfg->observe_fixed_clock_hz,
         .temperature_K     = cfg->temperature_K,
@@ -304,9 +339,16 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
     /* A bad stop rule fails before observe_open creates any file. */
     int run_rc = kmc_check_stop_rule(&run_cfg);
     if (run_rc == 0) run_rc = observe_open(&ctx.obs, &obs_cfg, &lat);
+    PartingIdentity identity = {0};
+    if (!run_rc && cfg->parting)
+        run_rc = parting_identify(&identity, cfg, &lat, &st);
+    if (!run_rc && cfg->parting)
+        run_rc = parting_open(&st, &lat, cfg, ctx.obs, rep->out_dir);
     if (run_rc == 0) run_rc = kmc_run(&ctx);
+    int part_rc = parting_close(&st, run_rc);
+    if (part_rc && (!run_rc || run_rc == -ENODATA)) run_rc = part_rc;
     /* Final "stop" row and closes; a failed close fails the run, a trapped
-     * one (-ENODATA, which exits 0) included. */
+     * one (-ENODATA) included. */
     int obs_close_rc = observe_close(ctx.obs, &st);
     if (obs_close_rc != 0 && (run_rc == 0 || run_rc == -ENODATA)) {
         fprintf(stderr, "[rank %d] closing the observation files failed: run_rc %d -> %d\n",
@@ -348,10 +390,12 @@ static int replica_setup_and_run(ReplicaContext *rep, const InputConfig *cfg)
     int sum_rc = write_per_rank_summary(summary_path, rep, &lat, &st, cfg->temperature_K,
                                         cfg);
 #endif
-    /* A lost summary.json fails the replica, a trapped one (-ENODATA, which
-     * exits 0) included; the file, if any, still holds the run's own run_rc. */
+    /* The file, if any, still holds the run's own run_rc. */
     if (sum_rc != 0 && (run_rc == 0 || run_rc == -ENODATA)) run_rc = sum_rc;
 #ifdef PYLATKMC_OBSERVE
+    if (identity.ready && !sum_rc &&
+        parting_manifest(&identity, cfg, rep->out_dir, rep->rank, run_rc, PYLATKMC_BUILD_HASH))
+        run_rc = -EIO;
     observe_free(ctx.obs);
 #endif
 #ifdef PYLATKMC_INCREMENTAL
@@ -467,6 +511,9 @@ int replica_aggregate(ReplicaContext *rep, const InputConfig *cfg)
     if (detached_on)
         fprintf(fp, "  \"total_detached_removed\": %llu,\n", total_detached);
 
+#ifdef PYLATKMC_OBSERVE
+    if (cfg->parting) fputs("  \"parting_schema\": 3,\n", fp);
+#endif
     fputs("  \"replicas\": [\n", fp);
     for (int i = 0; i < N; ++i) {
         fprintf(fp,

@@ -93,8 +93,9 @@ typedef struct {
  *   2. avail_sites_clear(as)
  *   3. for each active site: touchup_a(lat, st, as, site)
  *   4. avail_sites_refresh_cum_rates(as)
- *   5. draw r1, r2; dt = -log(r2)/r_tot; target = r1*r_tot
- *   6. avail_sites_select(as, target, &proc, &site)
+ *   5. avail_sites_select(as, rng, rng_next_u64, &proc, &site)
+ *   6. draw dt = -log(rng_next_open(rng))/r_tot; advance the candidate
+ *      (time_s, time_lo_s) by TwoSum, publishing only on acceptance
  *   7. apply_table[proc](st, lat, site) → HopOutcome
  *   8. update unwrapped_xyz for the moved vacancy (single-vacancy hop heuristic)
  *
@@ -103,12 +104,14 @@ typedef struct {
  * since the last call (incremental.h).
  *
  * An event rejected at 7 is deleted from this step's table and 4-7 run again
- * with fresh r1, r2: one step, whose dt adds the waits of all its draws (so
+ * with fresh draws: one step, whose dt adds the waits of all its draws (so
  * the wait is Exp of the allowed rate) and whose r_tot is the accepted draw's.
  *
  * Writes (proc, site, dt) to the out parameters if non-NULL. Returns
  * 0 on success, -ENODATA if trapped (r_tot <= 0, at once or after every
- * event left was rejected; no step or time is added), or -EINVAL on bad args.
+ * event left was rejected; no step or time is added), -ERANGE on invalid rates,
+ * overflow or a nonadvancing clock,
+ * or -EINVAL on bad args.
  * Incremental startup also returns -EINVAL for an asymmetric 1NN list.
  * A failed allocation during incremental startup or for the oracle's
  * reference table or pair lists returns -ENOMEM.

@@ -2,6 +2,7 @@
 #define PYLATKMC_AVAIL_SITES_H
 
 #include <stdint.h>
+#include "rng.h"
 
 /* Dual-index event-availability bookkeeping for the pattern-DB runtime.
  *
@@ -35,7 +36,7 @@
  * rate variation is handled by emitting separate procs in pylatkmc M-A).
  * `cum_rates[p] = sum_{j=0..p} rates[j] * n_sites_per_proc[j]`.
  *
- * `avail_sites_select(target)` binary-searches `cum_rates` for the smallest
+ * `avail_sites_select` binary-searches `cum_rates` for the smallest
  * proc p with cum_rates[p] > target, then picks the slot
  * k = floor((target - cum_rates[p-1]) / rates[p]) within that proc.
  *
@@ -55,8 +56,7 @@
  *       touchup_a(site);                      // generated; calls add_proc
  *   avail_sites_refresh_cum_rates(as);        // recompute cum_rates[]
  *   double r_tot = avail_sites_r_tot(as);
- *   target = r1 * r_tot;
- *   avail_sites_select(as, target, &p, &s);
+ *   avail_sites_select(as, rng, rng_next_u64, &p, &s);
  *
  * once per KMC step. Builds with PYLATKMC_INCREMENTAL do that on the first
  * step only; later steps use avail_sites_del_site and re-touch just the
@@ -64,6 +64,12 @@
  */
 
 typedef struct AvailSites AvailSites;
+
+#ifdef PYLATKMC_OBSERVE
+struct Lattice;
+/* Install before the initial rebuild. Does not alter geometry or coordination. */
+int avail_sites_freeze_base(AvailSites *as, const struct Lattice *lat);
+#endif
 
 #ifdef PYLATKMC_INCREMENTAL
 /* Per-site enrolment index (incremental builds), kept beside the dense table:
@@ -93,7 +99,7 @@ int  avail_sites_alloc(AvailSites **out, int32_t n_procs, int32_t n_sites);
 void avail_sites_free(AvailSites *as);
 
 /* Configure the rate constant for `proc`. Must be called for every proc
- * before `avail_sites_refresh_cum_rates`. Negative rates are rejected. */
+ * before `avail_sites_refresh_cum_rates`. Invalid rates poison the total. */
 void avail_sites_set_rate(AvailSites *as, int32_t proc, double rate);
 
 /* Wipe all enrolments. Rates are NOT touched (they're a model constant). */
@@ -112,13 +118,13 @@ void avail_sites_del(AvailSites *as, int32_t proc, int32_t site);
 void avail_sites_refresh_cum_rates(AvailSites *as);
 
 /* Total event rate. Returns 0 if the index is empty or rates aren't
- * populated. Reads cum_rates[n_procs - 1]; you must call
+ * populated, nonfinite for invalid rates or overflow. Call
  * `avail_sites_refresh_cum_rates` first. */
 double avail_sites_r_tot(const AvailSites *as);
 
-/* BKL select: pick (proc, site) given a uniform random number scaled
- * to [0, r_tot). Returns 0 on success; -ENODATA if r_tot == 0. */
-int avail_sites_select(const AvailSites *as, double target,
+/* Draw an exact integer ticket from uniform 64-bit words. Returns
+ * -ENODATA for an empty table and -ERANGE on a numerical failure. */
+int avail_sites_select(const AvailSites *as, Rng *rng, uint64_t (*next)(Rng *),
                        int32_t *out_proc, int32_t *out_site);
 
 #ifdef PYLATKMC_REPLAY_ORDER
@@ -135,6 +141,7 @@ int32_t avail_sites_is_enrolled(const AvailSites *as, int32_t proc, int32_t site
 /* Read the i-th site enrolled for proc; returns -1 if i is out of range. */
 int32_t avail_sites_site_at   (const AvailSites *as, int32_t proc, int32_t k);
 double  avail_sites_rate      (const AvailSites *as, int32_t proc);
+/* Rounded diagnostic only. Never use adjacent differences for selection. */
 double  avail_sites_cum_rate  (const AvailSites *as, int32_t proc);
 
 #endif /* PYLATKMC_AVAIL_SITES_H */

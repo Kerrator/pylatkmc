@@ -50,10 +50,35 @@ typedef struct State {
 
     /* Return code of the latest state_apply_actions on this State. The
      * generated apply functions discard that code, so this is how kmc.c learns
-     * that an event was rejected. Appended at the END, after the incremental
-     * field too, so every ctypes prefix mirror stays valid in both builds. */
+     * that an event was rejected. */
     int32_t   last_apply_rc;
+#ifdef PYLATKMC_OBSERVE
+    int frozen_base;
+    uint32_t *probe_writes;   /* setup only, on a synthetic coordinate row */
+    struct Parting *parting;  /* per-replica action ledger, NULL when disabled */
+#endif
+    double time_lo_s;
 } State;
+
+typedef struct {
+    double hi, lo;
+} KmcTime;
+
+static inline KmcTime state_time(const State *st)
+{
+    return (KmcTime){st->time_s, st->time_lo_s};
+}
+
+static inline int kmc_time_compare(KmcTime left, KmcTime right)
+{
+    if (left.hi != right.hi) return left.hi > right.hi ? 1 : -1;
+    return (left.lo > right.lo) - (left.lo < right.lo);
+}
+
+static inline int kmc_time_vs_target(KmcTime time, double target)
+{
+    return kmc_time_compare(time, (KmcTime){target, 0});
+}
 
 int  state_alloc(State *st, int32_t n_sites, int32_t n_vac_max);
 void state_free(State *st);

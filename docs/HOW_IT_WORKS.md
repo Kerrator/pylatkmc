@@ -319,39 +319,31 @@ dense list of all sites where that Process is currently eligible.
 
 ### 7.4 — `avail_sites_refresh_cum_rates(as)`
 
-```c
-cum = 0
-for p in 0..N_PROCS:
-    cum += rates[p] * n_sites_per_proc[p]
-    cum_rates[p] = cum
-```
-
-After this, `r_tot = avail_sites_r_tot(as)` is the total event rate
-across all enrolled (proc, site) pairs.
+Each finite positive binary64 rate is an odd integer times a power of two.
+The smallest such power across the catalogue sets the common ticket unit.
+For each process in ID order, multiply its integer rate by its enrollment
+count and add the product to the exact multiword prefix. Only the clock
+uses the total scaled back to Hz and rounded to binary64 (nearest, ties to
+even). Invalid rates and a nonfinite total fail the run.
 
 ### 7.5 — BKL select
 
 ```c
-double r1, r2;
-rng_next2(rng, &r1, &r2);
-double dt     = -log(r2) / r_tot;
-double target = r1 * r_tot;
-avail_sites_select(as, target, &proc, &site);
+int rc = avail_sites_select(as, rng, rng_next_u64, &proc, &site);
+if (rc != 0) return rc;
+double dt = -log(rng_next_open(rng)) / r_tot;
 ```
 
-`avail_sites_select` binary-searches `cum_rates` for the smallest `p`
-with `cum_rates[p] > target`, then picks a slot uniformly within
-proc `p`'s enrolled sites:
+Ticket stream v1 consumes enough raw 64-bit words, low word first, to
+cover the bit length of the integer total minus one. Mask unused high
+bits and retry the whole ticket if it reaches or exceeds the total.
+A total of one needs no random bits. The wait uses a fresh nonzero
+53-bit uniform after selection. Earlier seeds produce different trajectories.
 
-```c
-int32_t k = (int32_t)((target - cum_rates[proc-1]) / rates[proc]);
-*out_site = site_at[proc * n_sites + k];
-```
-
-For our example, suppose RNG gives `r1 = 0.234` and the cumulative
-rate happens to land exactly on
-`P_surface_1nn_inplane__nv1_1_nv2_2__nn1_px__ni`. The site `k = 0`
-inside that proc's list is our anchor `s`.
+Binary search finds the first prefix strictly greater than the ticket.
+Subtract the preceding prefix and integer-divide by the process's integer
+rate to get the slot. Every enrolled site thus owns exactly its rate in
+tickets, even when consecutive prefixes would round to the same double.
 
 ### 7.6 — `apply_event(ctx, proc, site)`
 
@@ -389,7 +381,7 @@ does five passes:
 If any of passes 1-3 fails, nothing is mutated, the return code lands in
 `st->last_apply_rc` and `apply_event` records nothing. `kmc_step_once` then
 deletes that (proc, site) from the step's table and repeats 7.4-7.6 with
-fresh r1, r2. One step is counted. Its `dt` adds every draw's `-log(r2)/r_tot`,
+a fresh ticket and wait. One step is counted. Its `dt` adds every draw's wait,
 each over the rates still in the table, so the wait is Exp(allowed rate); its
 `r_tot` is the accepted draw's. If the table empties, the step is a trap
 (`-ENODATA`). The removal lasts one step: the next full rebuild enrols the
@@ -419,10 +411,15 @@ end of the run integrates this displacement squared.
 
 ### 7.8 — Tick
 
-```c
-ctx->st->time_s += dt;
-ctx->st->step   += 1;
-```
+The state clock is a normalized pair of binary64 values, `time_s` and
+`time_lo_s`. For every draw, TwoSum splits the high word plus the wait
+into its rounded sum and exact residual. Add the prior low word to that
+residual and renormalize with a second TwoSum. Compare both words in
+order, including for stop limits and observation targets. This requires
+round-to-nearest binary64 arithmetic without reassociation. Never force
+a minimum tick: a nonpositive wait, overflow or a pair that fails to
+advance returns `-ERANGE` before apply. Only an accepted draw publishes
+the candidate pair and increments the step, including any redraw waits.
 
 Back in `kmc_run`: if detached removal is on, it runs now (7.9). Then,
 if `step % cfg->sample_every == 0`, write the trajectory frame
@@ -538,6 +535,10 @@ Use a fresh output directory for each comparison.
 
 ### Observation hooks (optional build, off by default)
 
+See [NiCr parting pilots](PARTING.md) for the optional frozen base, independent
+log and XYZ switches, and the layer observer. In the uniform fixed-clock mode,
+a target exactly at stop uses the final state and a blank next-event field.
+
 A build with `-DPYLATKMC_OBSERVE=ON` can write extra per-replica files. It
 reads state only (no RNG draw, rate or state change), so `trajkmc.xyz` and
 `pykmc.out` stay byte-identical to a build without the option. Every key
@@ -611,7 +612,7 @@ file could not be opened, written, flushed or closed. While observing,
 stops there). In every build, observing or not, they are checked when
 `kmc_run` closes them, and the per-rank `summary.json` when it is written: a
 failed write, flush or close of any of them is `-5` as well. A trap does not
-hide either: a run that ends with no event left (`-ENODATA`, normally exit 0)
+hide either: a run that ends with no event left (`-ENODATA`, exit 1)
 but whose observation files fail to close, or whose native output or
 `summary.json` was lost, reports `-5` and exits 1. `-34` (ERANGE) means a target
 was already passed. `summary.json` gains an `"observe"` object (channel

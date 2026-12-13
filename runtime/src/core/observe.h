@@ -56,6 +56,7 @@ typedef struct {
     uint64_t    fixed_clock_count;  /* 0 = no fixed-clock snapshots */
     double      fixed_clock_hz;     /* required > 0 when fixed_clock_count > 0 */
     double      temperature_K;      /* fixed_clock.xyz header */
+    int suppress_xyz;               /* also suppress fixed_clock.xyz */
 } ObserveConfig;
 
 /* Opens the enabled streams and writes their headers. With nothing enabled,
@@ -68,7 +69,7 @@ int  observe_open(Observe **out, const ObserveConfig *cfg, const Lattice *lat);
  * target t_k < next_time_s is due, it copies the pre-event state, and keeps
  * next_time_s as the latest draw's time. -ERANGE if a due target lies before
  * st->time_s. NULL obs: no-op. */
-int  observe_before_event(Observe *obs, const State *st, double next_time_s);
+int  observe_before_event(Observe *obs, const State *st, KmcTime next_time_s);
 
 /* After a successful (accepted) step that applied Process `proc`, st the state
  * after it. First writes every due target t_k below the accepted draw's time
@@ -85,7 +86,9 @@ int  observe_sample(Observe *obs, const State *st);
  * counts stay readable for observe_write_summary. NULL obs: no-op. */
 int  observe_close(Observe *obs, const State *st);
 
-/* Writes the summary.json member `  "observe": {...},\n`. */
+/* Writes just the members of the channel_counts object. */
+void observe_write_channels(const Observe *obs, FILE *fp);
+/* Writes the observe member of summary.json. */
 void observe_write_summary(const Observe *obs, FILE *fp);
 
 /* Sum of all channel counts (== successful steps observed). */

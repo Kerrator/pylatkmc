@@ -1,4 +1,3 @@
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +19,12 @@ static void print_usage(const char *argv0) {
 }
 
 int main(int argc, char **argv) {
+#if defined(PYLATKMC_OBSERVE) && defined(PYLATKMC_INCREMENTAL)
+    if (argc == 2 && !strcmp(argv[1], "--parting-identity")) {
+        replica_print_identity();
+        return 0;
+    }
+#endif
     MPI_Init(&argc, &argv);
 
     int rank = 0, nranks = 1;
@@ -36,6 +41,9 @@ int main(int argc, char **argv) {
     int rc = 0;
     if (argc >= 2) {
         rc = input_config_load(&cfg, argv[1]);
+#ifdef PYLATKMC_OBSERVE
+        cfg.binary_path = argv[0];
+#endif
         if (rc != 0) {
             fprintf(stderr, "[rank %d] input_config_load failed: %d\n", rank, rc);
         } else {
@@ -58,9 +66,7 @@ int main(int argc, char **argv) {
     rc = replica_run(&rep, &cfg);
     if (rc != 0) fprintf(stderr, "[rank %d] replica_run failed: %d\n", rank, rc);
 
-    /* A trap (-ENODATA: no event left) exits 0; any other failure, on any rank,
-     * makes every rank exit 1. The reduction is also the pre-aggregate barrier. */
-    int run_failed = (rc != 0 && rc != -ENODATA), any_run_failed = 0;
+    int run_failed = (rc != 0), any_run_failed = 0;
     MPI_Allreduce(&run_failed, &any_run_failed, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
     int agg_rc = replica_aggregate(&rep, &cfg);
     if (agg_rc != 0) fprintf(stderr, "[rank %d] replica_aggregate failed: %d\n", rank, agg_rc);

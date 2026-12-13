@@ -53,6 +53,7 @@ from pylatkmc.processes import Process
 
 from ._incremental_helpers import (
     B1,
+    B1_STRESS_K,
     FIXTURES,
     _synthetic_processes,
     build,
@@ -126,6 +127,7 @@ def _run(
     extra: str = "",
     preexec=None,
     prepare=None,
+    temperature: int = 623,
     max_dissolution_events: int = 5000,
     status: int = 0,
     summary: bool = True,
@@ -143,7 +145,7 @@ def _run(
         f"initconfig_path = {slab}\n"
         "output_root = out\n"
         "[physics]\n"
-        "temperature_K = 623.0\n"
+        f"temperature_K = {temperature:.1f}\n"
         f"max_dissolution_events = {max_dissolution_events}\n" + extra
     )
     rep = work / "out" / "replica_0000"
@@ -389,8 +391,8 @@ def _header_channels(header: Path) -> tuple[list[str], list[int]]:
 def test_rejected_draws_are_never_observed(b1_binaries: dict, slab: Path, tmp_path: Path) -> None:
     """K = 0 and max_dissolution_events = 0 cap the vacancy list (n_vac + 4), so
     once 4 atoms have left every dissolution draw is rejected, removed and drawn
-    again (kmc_step_once: ~1.4 rejections per step here). Only accepted events
-    are observed: the channel totals equal the pykmc.out proc_id tally
+    again. Only accepted events are observed. The channel totals equal the
+    pykmc.out proc_id tally
     (dissolution_fe: the 4 that fit) and sum to n_steps, and every fixed-clock
     row's next_event_s is the accepted event's time, never a rejected draw's.
 
@@ -399,16 +401,31 @@ def test_rejected_draws_are_never_observed(b1_binaries: dict, slab: Path, tmp_pa
     past a target (the per-draw hook) fails this test. At 2.9 V dissolution
     outruns the hops so far that the accepted wait swamps the rejected ones."""
     steps = 300
-    kw = {"steps": steps, "max_dissolution_events": 0}
     phi = "overpotential_phi_eV = 1.8\n"
-    _, probe = _run(b1_binaries["OFF"], slab, tmp_path / "probe", extra=phi, **kw)
+    _, probe = _run(
+        b1_binaries["OFF"],
+        slab,
+        tmp_path / "probe",
+        extra=phi,
+        steps=steps,
+        max_dissolution_events=0,
+        temperature=B1_STRESS_K,
+    )
     t_end = float(_log(probe)[-1][1])
     n_targets = 60
     extra = (
         f"{phi}[observe]\nevent_counts = 1\nfixed_clock_count = {n_targets}\n"
         f"fixed_clock_hz = {(n_targets + 1) / t_end!r}\n"
     )
-    proc, rep = _run(b1_binaries["ON"], slab, tmp_path / "run", extra=extra, **kw)
+    proc, rep = _run(
+        b1_binaries["ON"],
+        slab,
+        tmp_path / "run",
+        extra=extra,
+        steps=steps,
+        max_dissolution_events=0,
+        temperature=B1_STRESS_K,
+    )
     assert "was rejected" in proc.stderr  # the cap binds
     for f in NATIVE:  # observing changes nothing, rejections included
         assert (rep / f).read_bytes() == (probe / f).read_bytes(), f
@@ -789,11 +806,13 @@ def test_a_trap_does_not_hide_a_failed_native_write(
     trap_binaries: dict, tmp_path: Path, flag: str, extra: str
 ) -> None:
     """With no vacancy the run traps before its first step (run_rc -ENODATA,
-    which exits 0). The file-size limit sits one byte below trajkmc.xyz's
+    which exits 1). The file-size limit sits one byte below trajkmc.xyz's
     t = 0 frame, so that frame's flush fails at the end-of-run check, which
     must turn the trap into -EIO and exit 1, observing or not."""
     trap_binary = trap_binaries[flag]
-    _, probe = _run(trap_binary, FULL_NI_SLAB, tmp_path / "probe", sample_every=0, extra=extra)
+    _, probe = _run(
+        trap_binary, FULL_NI_SLAB, tmp_path / "probe", sample_every=0, extra=extra, status=1
+    )
     assert (_summary(probe)["run_rc"], _summary(probe)["n_steps"]) == (ENODATA, 0)
     sizes = _sizes(probe)
     limit = sizes.pop("trajkmc.xyz") - 1
@@ -821,7 +840,7 @@ def test_a_trap_does_not_hide_a_failed_observation_close(trap_binary: Path, tmp_
     written: that line is the evidence, with the -ENODATA it replaced."""
     slab = _one_atom_slab(tmp_path / "one_atom.kmcinit")
     extra = "[observe]\nevent_counts = 1\n"
-    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra)
+    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra, status=1)
     assert (_summary(probe)["run_rc"], _summary(probe)["n_steps"]) == (ENODATA, 1)
     sizes = _sizes(probe)
     limit = sizes["event_counts.csv"] - 1
@@ -849,13 +868,13 @@ def test_a_trap_does_not_hide_a_failed_observation_close(trap_binary: Path, tmp_
 def test_a_lost_summary_json_is_eio(
     trap_binaries: dict, tmp_path: Path, flag: str, extra: str
 ) -> None:
-    """One atom takes a step, then the run traps (-ENODATA, exit 0). The
+    """One atom takes a step, then the run traps (-ENODATA, exit 1). The
     limit sits one byte below summary.json's size (with an "observe" object
     when observing), above every native stream, so only summary.json is cut
     short: the replica must fail with -EIO, not pass as a trap."""
     trap_binary = trap_binaries[flag]
     slab = _one_atom_slab(tmp_path / "one_atom.kmcinit")
-    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra)
+    _, probe = _run(trap_binary, slab, tmp_path / "probe", sample_every=0, extra=extra, status=1)
     assert (_summary(probe)["run_rc"], _summary(probe)["n_steps"]) == (ENODATA, 1)
     sizes = _sizes(probe)
     limit = sizes["summary.json"] - 1

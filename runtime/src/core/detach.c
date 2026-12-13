@@ -29,7 +29,11 @@ int32_t state_remove_detached(State *st, const Lattice *lat,
 
     /* Seed: every occupied bottom-layer site. */
     for (int32_t s = 0; s < n_sites; ++s) {
-        if (lat->layer_index[s] == 0 && st->species[s] != SP_VACANT) {
+        if ((lat->layer_index[s] == 0
+#ifdef PYLATKMC_OBSERVE
+            || (st->frozen_base && lat->layer_index[s] == 1)
+#endif
+            ) && st->species[s] != SP_VACANT) {
             seen[s] = 1;
             queue[tail++] = s;
         }

@@ -8,6 +8,14 @@ All notable changes to pylatkmc are documented here, following
 
 ### Added
 
+- **Surface place-exchange family (`[exchange]`, opt-in).** `pylatkmc/exchange.py` emits a
+  2-action species swap between an exposed atom (>= `min_vacant_nn1` Vacant 1NN) and a 1NN atom
+  of the other species of `exchange.species` in the layer below (`NC_NN1_DOWN_*`), both
+  orientations at `prefactor_Hz * exp(-Ea_eV/kT)` (coordination-independent), channels
+  `surface_exchange_<sp>_up`. New diagnostic models `nicr_sharedhop_cr_mehl001_m3x141`
+  (Ea 1.41 eV) and `_m3x120` (1.20 eV). Specs without `[exchange]` generate byte-identical
+  proclists; every existing model is unchanged.
+
 - **Observation hooks (build option, off by default).** `-DPYLATKMC_OBSERVE=ON`
   adds `[observe] event_counts`, `fixed_clock_count` and `fixed_clock_hz` and
   `run.stop_rule = sample_after_max_time`. Per-replica outputs:
@@ -202,7 +210,7 @@ All notable changes to pylatkmc are documented here, following
   summaries survived in a reused output folder.
   - A setup failure is counted in `n_failed` with its error code.
   - If any replica fails, every rank exits 1. A trap (`run_rc` = `-ENODATA`)
-    still exits 0 and is still counted in `n_failed`. An `ENODATA` error from
+    counts in `n_failed` and exits 1 on every rank. An `ENODATA` error from
     opening a file is reported as `-EIO`, so it cannot pass as a trap.
   - If startup fails on any rank, no replica runs and every rank exits 1, or 2
     if a rank was given no input file; before, the other ranks could hang. An

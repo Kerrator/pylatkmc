@@ -1,0 +1,54 @@
+# nicr_sharedhop_cr_mehl001 - DIAGNOSTIC variant of nicr_sharedhop_cr (parting-limit composition scan, 2026-12-10).
+# Only change: the shared hop table, a steeper high-coordination law with no frozen bucket:
+#   Ea(n) = floored Cr F4 for n <= 4; for n >= 5, Ea(n) = 0.610 + 0.322*(n - 4) eV, the Ni(001) EAM
+#   bond-counting fit of Mehl et al. 1999 (PRB 60, 2106, Model III: E0 = 0.610 eV isolated-adatom
+#   term, dE_NN = 0.322 eV per initial in-plane nearest neighbour; NNN/opposite/bridge terms not
+#   representable in an n-only law and omitted). On a flat (100) layer n = 4 + in-plane neighbours
+# Dissolution, the landing gate (1), species and slab rules are nicr_sharedhop_cr unchanged.
+# Not a campaign model.
+#
+# Regenerate ONLY with this:
+#   python tools/gen_mapped_hop_model.py models/nicr_sharedhop_cr_mehl001/nicr_sharedhop_cr_mehl001.kmcspec.toml --hop hop_cr=Ni,Cr --dissolver Cr
+
+name    = "nicr_sharedhop_cr_mehl001"
+lattice = "fcc"
+
+species = ["Vacant", "Ni", "Cr"]
+
+[[shells]]
+name = "nn1"
+cutoff_mult = 1.05
+
+[[shells]]
+name = "nn2"
+cutoff_mult = 1.50
+
+# vestigial in v0.3 (loader requires it; nothing consumes it)
+[[key.axes]]
+name = "mover_species"
+kind = "enum"
+max  = 2
+skip_vacant = true
+
+[[key.axes]]
+name  = "n_vac_nn1"
+kind  = "count"
+shell = "nn1"
+match = "vac"
+max   = 8
+
+[rate_data]
+family_table    = "data/hop_table_mehl001.csv"
+temperature_K   = 623.0          # campaign T; runtime T comes from input.ini (rates are runtime-evaluated)
+k0_Hz           = 1.0e13
+prefactor_style = "constant"
+hop_min_final_coordination = 1  # mover keeps >= 1 occupied 1NN at the landing site
+
+[dissolution]
+enabled          = true
+epsilon_table    = "data/epsilon_table_tier1_nicr_w9.toml"
+nu_E_Hz          = 1.0e4
+default_phi_eV   = 0.0
+min_coordination = 1
+max_coordination = 9
+shell            = "1nn"

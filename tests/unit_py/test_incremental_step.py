@@ -22,7 +22,9 @@ import pytest
 
 from ._incremental_helpers import (
     B1,
+    B1_STRESS_K,
     RUNTIME,
+    T_K,
     Kmcinit,
     Sim,
     make_slab,
@@ -139,7 +141,11 @@ def _first_bad_step(
     lib: ctypes.CDLL, full: ctypes.CDLL, slab: Path, steps: int, removal_every: int
 ) -> tuple[int | None, int]:
     """(first step whose table or r_tot is not a full rebuild's, atoms removed)."""
-    with Sim(lib, slab, removal_every=removal_every) as live, Sim(full, slab) as ref:
+    temperature = B1_STRESS_K if removal_every else T_K
+    with (
+        Sim(lib, slab, removal_every=removal_every, temperature=temperature) as live,
+        Sim(full, slab, temperature=temperature) as ref,
+    ):
         size = live.n_sites * live.n_procs
         got, want = (ctypes.c_uint8 * size)(), (ctypes.c_uint8 * size)()
         ref_species = ref.species()
@@ -216,7 +222,11 @@ def test_replay_order_matches_full_draws(model, slab_name, phi, tmp_path: Path) 
         rc = sim.lib.inc_test_draw(sim.h, ctypes.byref(proc), ctypes.byref(site), ctypes.byref(dt))
         return rc, proc.value, site.value, dt.value
 
-    with Sim(ordered, slab, phi=phi) as live, Sim(ref, slab, phi=phi) as full:
+    temperature = B1_STRESS_K if model == B1 else T_K
+    with (
+        Sim(ordered, slab, phi=phi, temperature=temperature) as live,
+        Sim(ref, slab, phi=phi, temperature=temperature) as full,
+    ):
         for step in range(2000):
             expected = draw(full)
             assert expected[0] == 0, step

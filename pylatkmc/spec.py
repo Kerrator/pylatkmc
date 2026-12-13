@@ -221,6 +221,52 @@ class DissolutionSpec(BaseModel):
         return self
 
 
+class ExchangeSpec(BaseModel):
+    """Surface/subsurface place exchange between two species (opt-in family).
+
+    When ``enabled``, the codegen appends a pair-swap family
+    (``pylatkmc.exchange.translate_exchange_family``): an EXPOSED atom of one
+    species of ``species`` (at least ``min_vacant_nn1`` Vacant 1NN sites) swaps
+    labels with a 1NN atom of the other species in the lattice layer directly
+    below it (z - 1; on fcc(100) the four ``NC_NN1_DOWN_*`` neighbours). Both
+    orientations (A on top / B below and B on top / A below) are emitted with
+    the same rate, so the move is detailed-balance neutral. Occupancy does not
+    change, only species labels.
+
+    The rate is ``k = prefactor_Hz * exp(-Ea_eV / (kB*T))`` per (top, below)
+    pair, evaluated at the runtime temperature like every other Process; it
+    does not depend on coordination (a deliberate simplification).
+
+    Exposure counts Vacant sites only: a missing neighbour (above the top
+    lattice layer, which has no up neighbours) is not a vacancy, so an atom of
+    a full top layer is never exposed.
+
+    No field has a default: every physics value must be written in the spec.
+    Unknown keys are rejected (``extra="forbid"``).
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    enabled: bool
+    species: tuple[str, str]  # the exchanging pair, e.g. ["Ni", "Cr"]
+    prefactor_Hz: float = Field(gt=0.0)  # nu_X, attempt frequency per pair
+    Ea_eV: float = Field(ge=0.0)  # E_X, fixed barrier
+    # Exposure: the top atom needs >= this many Vacant 1NN. >= 1 keeps every
+    # eligible anchor next to a vacancy, i.e. inside the runtime active filter.
+    min_vacant_nn1: int = Field(ge=1, le=12, strict=True)
+
+    @model_validator(mode="after")
+    def _pair_ok(self) -> ExchangeSpec:
+        a, b = self.species
+        if a == b:
+            raise ValueError(f"exchange.species must be two different species; got {a!r} twice")
+        if "Vacant" in self.species:
+            raise ValueError("exchange.species must not include 'Vacant'")
+        if not math.isfinite(self.prefactor_Hz) or not math.isfinite(self.Ea_eV):
+            raise ValueError("exchange.prefactor_Hz and exchange.Ea_eV must be finite")
+        return self
+
+
 class ModelSpec(BaseModel):
     """Top-level specification for a compiled pylatkmc model.
 
@@ -237,6 +283,7 @@ class ModelSpec(BaseModel):
     key: Key
     rate_data: RateData
     dissolution: DissolutionSpec | None = None
+    exchange: ExchangeSpec | None = None
 
     # --------------------------------------------------------------
     # Invariants beyond what pydantic field validators can express.
@@ -284,6 +331,14 @@ class ModelSpec(BaseModel):
                         f"axis {axis.name!r} matches unknown species "
                         f"{axis.match!r}; known: {sorted(species_set)}"
                     )
+        return self
+
+    @model_validator(mode="after")
+    def _exchange_species_known(self) -> ModelSpec:
+        if self.exchange is not None:
+            unknown = [s for s in self.exchange.species if s not in self.species]
+            if unknown:
+                raise ValueError(f"exchange.species {unknown} are not spec species {self.species}")
         return self
 
     @model_validator(mode="after")

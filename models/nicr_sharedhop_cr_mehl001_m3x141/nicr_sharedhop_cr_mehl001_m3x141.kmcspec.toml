@@ -1,0 +1,68 @@
+# nicr_sharedhop_cr_mehl001_m3x141 - DIAGNOSTIC variant of nicr_sharedhop_cr_mehl001 (move-ablation v2, arm M3, 2026-12-10).
+# Only change: an opt-in [exchange] family, surface Cr<->Ni place exchange (default barrier, Ea_eV = 1.41).
+#   An EXPOSED atom (>= exchange.min_vacant_nn1 Vacant 1NN) swaps species labels with a 1NN atom of
+#   the other species in the layer directly below it (z - 1: the 4 NC_NN1_DOWN_* neighbours). Both
+#   orientations (Ni top / Cr below and Cr top / Ni below) have the same rate, so the move is
+#   detailed-balance neutral; net upward Cr flux comes only from surface Cr dissolving.
+#   k = prefactor_Hz * exp(-Ea_eV / kT) per pair, independent of coordination (simplification):
+#   ~39 Hz per pair at 623 K.
+#   Barrier source (1.41 eV default): EAM (NiFeCr LKB2017) adatom place exchange A4x on Ni(100),
+#   Cr 1.413 eV, Ni 1.434 eV, sensitivity cases 1.389-1.433 eV (legion:/storage/
+#   nicr_adatom_barriers_2026-12-10/eam_full_6fe0a212_20261210_180347/eam/SUMMARY.md, rows ni-A4x-*,
+#   sens-A4x-*). That is the closest computed exchange path, NOT the subsurface-swap geometry here.
+## Hops (mehl001 table), landing gate (1), dissolution, species and slab rules are mehl001 unchanged.
+# Not a campaign model.
+#
+# Regenerate ONLY with this:
+#   python tools/gen_mapped_hop_model.py models/nicr_sharedhop_cr_mehl001_m3x141/nicr_sharedhop_cr_mehl001_m3x141.kmcspec.toml --hop hop_cr=Ni,Cr --dissolver Cr
+
+name    = "nicr_sharedhop_cr_mehl001_m3x141"
+lattice = "fcc"
+
+species = ["Vacant", "Ni", "Cr"]
+
+[[shells]]
+name = "nn1"
+cutoff_mult = 1.05
+
+[[shells]]
+name = "nn2"
+cutoff_mult = 1.50
+
+# vestigial in v0.3 (loader requires it; nothing consumes it)
+[[key.axes]]
+name = "mover_species"
+kind = "enum"
+max  = 2
+skip_vacant = true
+
+[[key.axes]]
+name  = "n_vac_nn1"
+kind  = "count"
+shell = "nn1"
+match = "vac"
+max   = 8
+
+[rate_data]
+family_table    = "data/hop_table_mehl001.csv"
+temperature_K   = 623.0          # campaign T; runtime T comes from input.ini (rates are runtime-evaluated)
+k0_Hz           = 1.0e13
+prefactor_style = "constant"
+hop_min_final_coordination = 1  # mover keeps >= 1 occupied 1NN at the landing site
+
+[dissolution]
+enabled          = true
+epsilon_table    = "data/epsilon_table_tier1_nicr_w9.toml"
+nu_E_Hz          = 1.0e4
+default_phi_eV   = 0.0
+min_coordination = 1
+max_coordination = 9
+shell            = "1nn"
+
+# Surface Cr<->Ni place exchange (pylatkmc.exchange). Every value is required (no defaults).
+[exchange]
+enabled        = true
+species        = ["Ni", "Cr"]   # the exchanging pair; both orientations emitted
+prefactor_Hz   = 1.0e13         # nu_X, attempt frequency per (top, below) pair (same as hops)
+Ea_eV          = 1.41           # E_X, fixed barrier, independent of coordination
+min_vacant_nn1 = 1              # exposure: top atom needs >= this many Vacant 1NN sites

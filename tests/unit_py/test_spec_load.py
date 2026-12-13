@@ -213,9 +213,23 @@ def test_species_named_occupied_rejected(name: str) -> None:
 ALL_SPECS = sorted((REPO_ROOT / "models").glob("*/*.kmcspec.toml"))
 
 
+# Specs that turn the landing-site gate on. Every other in-repo model leaves it off.
+GATED_SPECS = {
+    "nicr_sharedhop": 1,
+    "nicr_sharedhop_cr": 1,
+    "nicr_sharedhop_cr_ctrlhop": 1,
+    "nicr_sharedhop_cr_hybridhop": 1,
+    "nicr_sharedhop_cr_mehl001": 1,
+    "nicr_sharedhop_cr_mehl001_m3x120": 1,
+    "nicr_sharedhop_cr_mehl001_m3x141": 1,
+    "nicr_sharedhop_cr_slope032": 1,
+}
+
+
 @pytest.mark.parametrize("spec_path", ALL_SPECS, ids=lambda p: p.parent.name)
-def test_hop_min_final_coordination_defaults_off(spec_path: Path) -> None:
-    assert load(spec_path).rate_data.hop_min_final_coordination == 0
+def test_hop_min_final_coordination_matches_committed_specs(spec_path: Path) -> None:
+    want = GATED_SPECS.get(spec_path.parent.name, 0)
+    assert load(spec_path).rate_data.hop_min_final_coordination == want
 
 
 def _write_gated_spec(tmp_path: Path, line: str) -> Path:

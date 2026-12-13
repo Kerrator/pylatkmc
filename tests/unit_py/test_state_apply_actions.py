@@ -256,7 +256,7 @@ _STATE_PREFIX = [
 class _CState(ctypes.Structure):
     """State in a default (incremental-off) build."""
 
-    _fields_ = [*_STATE_PREFIX, ("last_apply_rc", ctypes.c_int32)]
+    _fields_ = [*_STATE_PREFIX, ("last_apply_rc", ctypes.c_int32), ("time_lo_s", ctypes.c_double)]
 
 
 class _CStateIncremental(ctypes.Structure):
@@ -266,6 +266,7 @@ class _CStateIncremental(ctypes.Structure):
         *_STATE_PREFIX,
         ("changed", ctypes.c_void_p),
         ("last_apply_rc", ctypes.c_int32),
+        ("time_lo_s", ctypes.c_double),
     ]
 
 
