@@ -15,6 +15,7 @@ import argparse
 import shutil
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from pylatkmc import load
@@ -99,7 +100,14 @@ def cmd_processes(args: argparse.Namespace) -> int:
     spec_path = Path(args.spec).resolve()
     spec = load(spec_path)
 
-    family_csv = Path(args.family_csv) if args.family_csv else Path(spec.rate_data.family_table)
+    table = args.family_csv or spec.rate_data.family_table
+    if table is None:
+        print(
+            "pylatkmc-gen processes: specify --family-csv or rate_data.family_table",
+            file=sys.stderr,
+        )
+        return 1
+    family_csv = Path(table)
     if not family_csv.is_absolute():
         # Relative to spec dir
         family_csv = (spec_path.parent / family_csv).resolve()
@@ -216,7 +224,8 @@ def _make_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _make_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    command: Callable[[argparse.Namespace], int] = args.func
+    return command(args)
 
 
 if __name__ == "__main__":

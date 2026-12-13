@@ -24,6 +24,7 @@ from pylatkmc.ingest.htst.kappa_rpa import (
 # Helper: fabricate a synthetic mass-weighted Hessian for tests
 # ---------------------------------------------------------------------------
 
+
 def _toy_hessian(eigvals_natural, n_zero=3, seed=42):
     """Build a (M+n_zero, M+n_zero) symmetric matrix with the given eigenvalues
     plus n_zero zero modes. Random orthogonal eigenvectors."""
@@ -42,6 +43,7 @@ def _toy_hessian(eigvals_natural, n_zero=3, seed=42):
 # Unit conversion: ℏω = 0.06466 eV at λ = 1 eV/(amu·Å²)
 # ---------------------------------------------------------------------------
 
+
 def test_hbar_omega_conversion_5THz():
     """A frequency of 5 THz corresponds to ℏω ≈ 0.0207 eV.
 
@@ -52,7 +54,7 @@ def test_hbar_omega_conversion_5THz():
     omega_rad_s = 2 * np.pi * nu_Hz
     hw_eV_target = HBAR_EV_S * omega_rad_s
     # Roundtrip via natural units
-    lambda_natural = (omega_rad_s ** 2) * (1.66054e-27 * 1e-20) / 1.602176634e-19
+    lambda_natural = (omega_rad_s**2) * (1.66054e-27 * 1e-20) / 1.602176634e-19
     hw_via_constant = HBAR_OMEGA_EV * np.sqrt(lambda_natural)
     assert abs(hw_via_constant - hw_eV_target) < 1e-4, (
         f"unit conversion mismatch: {hw_via_constant} vs {hw_eV_target}"
@@ -63,13 +65,12 @@ def test_hbar_omega_conversion_5THz():
 # normal_modes_from_hessian
 # ---------------------------------------------------------------------------
 
+
 def test_normal_modes_minimum():
     """All-positive eigenvalues + 3 zero modes → no negative mode, all retained."""
     eigvals = np.array([0.05, 0.1, 0.2, 0.3, 0.4])  # all positive
     H, _ = _toy_hessian(eigvals, n_zero=3)
-    omega0, omegas, _, neg_idx = normal_modes_from_hessian(
-        H, n_zero_modes=3, expect_saddle=False
-    )
+    omega0, omegas, _, neg_idx = normal_modes_from_hessian(H, n_zero_modes=3, expect_saddle=False)
     assert omega0 is None
     assert neg_idx == -1
     assert len(omegas) == 5  # all 5 positive modes kept
@@ -79,9 +80,7 @@ def test_normal_modes_saddle():
     """1 negative + 4 positive + 3 zero → exactly 1 negative kept, 4 positive."""
     eigvals = np.array([-0.1, 0.05, 0.1, 0.2, 0.3])  # 1 neg, 4 pos
     H, _ = _toy_hessian(eigvals, n_zero=3)
-    omega0, omegas, _, neg_idx = normal_modes_from_hessian(
-        H, n_zero_modes=3, expect_saddle=True
-    )
+    omega0, omegas, _, neg_idx = normal_modes_from_hessian(H, n_zero_modes=3, expect_saddle=True)
     assert omega0 is not None and omega0 > 0
     assert neg_idx >= 0
     assert len(omegas) == 4
@@ -118,10 +117,12 @@ def test_normal_modes_saddle_imag_mode_smaller_than_near_zero():
     # Imaginary mode at -0.028 is SMALLER in |λ| than 0.029, 0.030, 0.04 (positive)
     # but larger than 0.015 and 0.025 (the genuine zero-modes-in-disguise).
     real_eigs = np.array([-0.028, 0.029, 0.030, 0.04])
-    near_zero = np.array([0.015, 0.025, 0.018])   # 3 "zero modes" with |λ| > 0
+    near_zero = np.array([0.015, 0.025, 0.018])  # 3 "zero modes" with |λ| > 0
     H, _ = _toy_hessian(np.concatenate([real_eigs, near_zero]), n_zero=0, seed=99)
     omega0, omegas, _, neg_idx = normal_modes_from_hessian(
-        H, n_zero_modes=3, expect_saddle=True,
+        H,
+        n_zero_modes=3,
+        expect_saddle=True,
     )
     assert omega0 is not None and omega0 > 0
     # ω₀ should match the imaginary mode at -0.028 (the largest neg eigenvalue)
@@ -137,10 +138,11 @@ def test_normal_modes_saddle_imag_mode_smaller_than_near_zero():
 # Vineyard prefactor
 # ---------------------------------------------------------------------------
 
+
 def test_vineyard_one_extra_mode_at_init():
     """ν₀ should be roughly the leftover mode ω in Hz when sad has one fewer mode."""
-    init_eigs = np.array([0.05, 0.1, 0.2, 0.3, 0.4])     # 5 positive
-    sad_eigs = np.array([-0.1, 0.05, 0.1, 0.2, 0.3])     # 1 neg + 4 pos = 4 kept
+    init_eigs = np.array([0.05, 0.1, 0.2, 0.3, 0.4])  # 5 positive
+    sad_eigs = np.array([-0.1, 0.05, 0.1, 0.2, 0.3])  # 1 neg + 4 pos = 4 kept
     H_init, _ = _toy_hessian(init_eigs, n_zero=3)
     H_sad, _ = _toy_hessian(sad_eigs, n_zero=3, seed=43)
     nu0 = vineyard_prefactor(H_init, H_sad, n_zero_modes=3)
@@ -167,6 +169,7 @@ def test_vineyard_identity_when_init_equals_sad_plus_one_mode():
 # ---------------------------------------------------------------------------
 # Coupling matrix Λ — sign invariance
 # ---------------------------------------------------------------------------
+
 
 def test_coupling_sign_invariant():
     """Flipping the negative-mode eigenvector sign must not change Λ
@@ -197,6 +200,7 @@ def test_coupling_sign_invariant():
 # Analytic limits of κ
 # ---------------------------------------------------------------------------
 
+
 def test_kappa_RPA_limit_zero_coupling():
     """Λ → 0 ⇒ κ → 1 exactly."""
     omegas = np.array([0.05, 0.1, 0.15, 0.2])
@@ -204,14 +208,14 @@ def test_kappa_RPA_limit_zero_coupling():
     omega0 = 0.02
     kappa, diag = kappa_rpa(omega0, omegas, Lambda, T_K=500.0)
     assert abs(kappa - 1.0) < 1e-12, f"κ={kappa} should be 1 at Λ=0"
-    assert diag['alpha_h'] == 0
-    assert diag['alpha_f'] == 0
+    assert diag["alpha_h"] == 0
+    assert diag["alpha_f"] == 0
 
 
 def test_kappa_RPA_limit_zero_T():
     """T → 0 ⇒ κ → 1 exactly (kT factor vanishes)."""
     omegas = np.array([0.02, 0.025, 0.030, 0.035])  # realistic ℏω in eV
-    Lambda = 1e-8 * np.ones((4, 4))                  # small enough for perturbation
+    Lambda = 1e-8 * np.ones((4, 4))  # small enough for perturbation
     omega0 = 0.015
     kappa, _ = kappa_rpa(omega0, omegas, Lambda, T_K=0.0)
     assert kappa == 1.0  # exp(0) is exactly 1
@@ -250,8 +254,8 @@ def test_kappa_RPA_and_HF_in_range_for_perturbative_inputs():
     kappa_rpa_val, diag = kappa_rpa(omega0, omegas, Lambda, T_K=500.0)
     kappa_hf_val = kappa_hartree_fock(omega0, omegas, Lambda, T_K=500.0)
     # alpha_f · kT must be within safety threshold
-    assert diag['alpha_f'] * diag['kT_eV'] < 0.5, (
-        f"perturbative regime broken: α_f·kT = {diag['alpha_f']*diag['kT_eV']}"
+    assert diag["alpha_f"] * diag["kT_eV"] < 0.5, (
+        f"perturbative regime broken: α_f·kT = {diag['alpha_f'] * diag['kT_eV']}"
     )
     assert np.isfinite(kappa_rpa_val), f"κ_RPA={kappa_rpa_val}"
     assert 0 < kappa_rpa_val <= 1.0001, f"κ_RPA={kappa_rpa_val} out of range"
@@ -261,6 +265,7 @@ def test_kappa_RPA_and_HF_in_range_for_perturbative_inputs():
 # ---------------------------------------------------------------------------
 # Sanity: build_G shape and trace
 # ---------------------------------------------------------------------------
+
 
 def test_build_G_shape():
     omegas = np.array([0.05, 0.1, 0.15])

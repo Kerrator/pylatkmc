@@ -67,15 +67,23 @@ def test_count_xyz_frames(tmp_path):
 # --------------------------------------------------------------------------- #
 def _geo(nu0, status=RecoveryStatus.OK):
     return GeometryRecord(
-        family_id="surface_1NN_inplane", family_bucket_id="nv1=0_nv2=0",
-        sim_path="/x", idx_ref=1, status=status, nu0_Hz=nu0,
+        family_id="surface_1NN_inplane",
+        family_bucket_id="nv1=0_nv2=0",
+        sim_path="/x",
+        idx_ref=1,
+        status=status,
+        nu0_Hz=nu0,
     )
 
 
 def test_bucket_median_and_geomean():
     b = BucketRecord("surface_1NN_inplane", "nv1=0_nv2=0", 500.0)
-    b.geometries = [_geo(10e12), _geo(20e12), _geo(30e12),
-                    _geo(99e12, RecoveryStatus.NU0_OUT_OF_RANGE)]  # excluded
+    b.geometries = [
+        _geo(10e12),
+        _geo(20e12),
+        _geo(30e12),
+        _geo(99e12, RecoveryStatus.NU0_OUT_OF_RANGE),
+    ]  # excluded
     assert b.n_attempted == 4
     assert b.n_accepted == 3
     assert b.nu0_median() == pytest.approx(20e12)
@@ -102,21 +110,25 @@ def test_geometry_record_ok_property():
 # Target resolution
 # --------------------------------------------------------------------------- #
 def test_resolve_targets(tmp_path):
-    classified = pd.DataFrame({
-        "sim_path": ["/sim/a", "/sim/b", "/sim/c"],
-        "idx_ref": [10, 20, 30],
-        "n_moved": [1, 1, 2],
-        "family_id": ["surface_1NN_inplane"] * 3,
-    })
+    classified = pd.DataFrame(
+        {
+            "sim_path": ["/sim/a", "/sim/b", "/sim/c"],
+            "idx_ref": [10, 20, 30],
+            "n_moved": [1, 1, 2],
+            "family_id": ["surface_1NN_inplane"] * 3,
+        }
+    )
     cpath = tmp_path / "classified.csv"
     classified.to_csv(cpath, index=False)
 
-    rate = pd.DataFrame({
-        "family_id": ["surface_1NN_inplane", "bulk_1NN_inplane"],
-        "family_bucket_id": ["nv1=0_nv2=0", "nv1=0"],
-        "n_events": [3, 0],  # bulk has 0 events -> skipped
-        "representative_row_indices": [json.dumps([0, 2]), json.dumps([1])],
-    })
+    rate = pd.DataFrame(
+        {
+            "family_id": ["surface_1NN_inplane", "bulk_1NN_inplane"],
+            "family_bucket_id": ["nv1=0_nv2=0", "nv1=0"],
+            "n_events": [3, 0],  # bulk has 0 events -> skipped
+            "representative_row_indices": [json.dumps([0, 2]), json.dumps([1])],
+        }
+    )
     rpath = tmp_path / "rate.csv"
     rate.to_csv(rpath, index=False)
 
@@ -173,12 +185,14 @@ def test_detect_movers_none_when_static():
 def test_free_region_subsurface_mover_keeps_full_region():
     # mover at z=0 is SUBSURFACE (top atom at z=+2): auto-freeze must NOT fire,
     # so the atom above stays free (the subsurface_1NN saddle-truncation fix).
-    pos = np.array([
-        [0.0, 0.0, 0.0],   # mover (idx 0), subsurface
-        [1.0, 0.0, 0.0],   # same layer
-        [0.0, 0.0, 2.0],   # above mover -> KEPT (no auto-freeze for subsurface)
-        [0.0, 0.0, -1.0],  # below mover
-    ])
+    pos = np.array(
+        [
+            [0.0, 0.0, 0.0],  # mover (idx 0), subsurface
+            [1.0, 0.0, 0.0],  # same layer
+            [0.0, 0.0, 2.0],  # above mover -> KEPT (no auto-freeze for subsurface)
+            [0.0, 0.0, -1.0],  # below mover
+        ]
+    )
     free = tr._free_region(pos, 0, free_radius=6.0, auto_freeze_above_mover=True)
     assert set(free.tolist()) == {0, 1, 2, 3}  # full radial region, nothing frozen
 
@@ -189,12 +203,14 @@ def test_free_region_surface_mover_clean_is_noop():
     # would itself be the top layer, making the mover subsurface — so the freeze
     # branch never truncates a real surface hop; the frozen rcut boundary handles
     # surface soft modes.)
-    pos = np.array([
-        [0.0, 0.0, 0.0],   # mover (idx 0), top layer
-        [1.0, 0.0, 0.0],   # same layer
-        [0.0, 0.0, -1.0],  # subsurface
-        [1.0, 0.0, -1.0],  # subsurface
-    ])
+    pos = np.array(
+        [
+            [0.0, 0.0, 0.0],  # mover (idx 0), top layer
+            [1.0, 0.0, 0.0],  # same layer
+            [0.0, 0.0, -1.0],  # subsurface
+            [1.0, 0.0, -1.0],  # subsurface
+        ]
+    )
     free_on = tr._free_region(pos, 0, 6.0, auto_freeze_above_mover=True)
     free_off = tr._free_region(pos, 0, 6.0, auto_freeze_above_mover=False)
     assert set(free_on.tolist()) == set(free_off.tolist()) == {0, 1, 2, 3}
@@ -203,10 +219,13 @@ def test_free_region_surface_mover_clean_is_noop():
 def test_detect_cluster_movers_single_vs_concerted():
     init = np.array([[0, 0, 0], [3, 0, 0], [6, 0, 0], [9, 0, 0]], dtype=float)
     # single-atom hop: only atom 1 moves
-    fin1 = init.copy(); fin1[1] += [0.0, 0.8, 0.0]
+    fin1 = init.copy()
+    fin1[1] += [0.0, 0.8, 0.0]
     assert tr.detect_cluster_movers(init, fin1, primary_idx=1) == [1]
     # 2-atom concerted: atoms 1 and 2 both move (exchange/migration)
-    fin2 = init.copy(); fin2[1] += [0.0, 0.8, 0.0]; fin2[2] += [0.0, -0.7, 0.0]
+    fin2 = init.copy()
+    fin2[1] += [0.0, 0.8, 0.0]
+    fin2[2] += [0.0, -0.7, 0.0]
     movers = tr.detect_cluster_movers(init, fin2, primary_idx=1)
     assert movers[0] == 1 and set(movers) == {1, 2}
     # no final geometry -> only the primary
@@ -216,13 +235,15 @@ def test_detect_cluster_movers_single_vs_concerted():
 def test_free_region_union_over_two_movers():
     # two movers far apart (>2*radius): the free region is the union of both
     # neighbourhoods, and both movers are always kept.
-    pos = np.array([
-        [0.0, 0.0, 0.0],    # mover A (idx 0)
-        [1.0, 0.0, 0.0],    # near A
-        [20.0, 0.0, 0.0],   # mover B (idx 2)
-        [21.0, 0.0, 0.0],   # near B
-        [40.0, 0.0, 0.0],   # far from both -> frozen
-    ])
+    pos = np.array(
+        [
+            [0.0, 0.0, 0.0],  # mover A (idx 0)
+            [1.0, 0.0, 0.0],  # near A
+            [20.0, 0.0, 0.0],  # mover B (idx 2)
+            [21.0, 0.0, 0.0],  # near B
+            [40.0, 0.0, 0.0],  # far from both -> frozen
+        ]
+    )
     free = tr._free_region(pos, [0, 2], free_radius=3.0, auto_freeze_above_mover=False)
     assert set(free.tolist()) == {0, 1, 2, 3}
     assert 4 not in free
@@ -234,9 +255,14 @@ def test_free_region_union_over_two_movers():
 def test_upsert_replaces_and_appends(tmp_path):
     p = tmp_path / "out.csv"
     tr._upsert(p, [{"family_id": "f1", "T_K": 500, "nu0_Hz": 1.0}], keys=("family_id", "T_K"))
-    tr._upsert(p, [{"family_id": "f1", "T_K": 500, "nu0_Hz": 2.0},   # replace
-                   {"family_id": "f2", "T_K": 500, "nu0_Hz": 3.0}],  # append
-               keys=("family_id", "T_K"))
+    tr._upsert(
+        p,
+        [
+            {"family_id": "f1", "T_K": 500, "nu0_Hz": 2.0},  # replace
+            {"family_id": "f2", "T_K": 500, "nu0_Hz": 3.0},
+        ],  # append
+        keys=("family_id", "T_K"),
+    )
     df = pd.read_csv(p)
     assert len(df) == 2  # no duplicate (f1,500)
     assert df.loc[df.family_id == "f1", "nu0_Hz"].iloc[0] == 2.0

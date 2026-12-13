@@ -29,14 +29,7 @@ sys.path.insert(0, str(_RESEARCH_DIR))
 from sim_discovery import SimInfo, find_simulations  # noqa: E402
 
 PYKMC_RESEARCH_ROOT = _RESEARCH_DIR
-PYLAT_GRID_ROOT = (
-    _REPO_ROOT
-    / "pylatkmc"
-    / "models"
-    / "ni_fe_cr_v1"
-    / "examples"
-    / "full_100Ni"
-)
+PYLAT_GRID_ROOT = _REPO_ROOT / "pylatkmc" / "models" / "ni_fe_cr_v1" / "examples" / "full_100Ni"
 
 
 @dataclass(frozen=True)
@@ -96,9 +89,7 @@ def find_dual_cells(
         is used (we standardise on "NiAlH_full" if both exist, else
         whichever is found).
     """
-    pykmc_sims = [
-        s for s in find_simulations(pykmc_root) if s.composition == composition
-    ]
+    pykmc_sims = [s for s in find_simulations(pykmc_root) if s.composition == composition]
 
     # Group by (T, nvac); prefer "NiAlH_full" coloring when both present.
     by_key: dict[tuple[int, float], SimInfo] = {}

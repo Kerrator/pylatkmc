@@ -31,26 +31,28 @@ from __future__ import annotations
 import warnings
 
 import numpy as np
+from numpy.typing import NDArray
 
 # ---------------------------------------------------------------------------
 # Physical constants
 # ---------------------------------------------------------------------------
-KB_EV_PER_K = 8.617333e-5         # eV/K, matches build_rate_table.py:138
-HBAR_EV_S = 6.582119569e-16       # ℏ in eV·s
-HBAR_OMEGA_EV = 0.06466           # eV / sqrt(eV/(amu·Å²)); see module docstring
-ZERO_MODE_TOL_EV2 = 1.0e-6        # eigenvalues with |λ| < this are projected out as zero modes
-KAPPA_UPPER_BOUND = 1.0001        # numerical excursions above 1 are tolerable up to here
+KB_EV_PER_K = 8.617333e-5  # eV/K, matches build_rate_table.py:138
+HBAR_EV_S = 6.582119569e-16  # ℏ in eV·s
+HBAR_OMEGA_EV = 0.06466  # eV / sqrt(eV/(amu·Å²)); see module docstring
+ZERO_MODE_TOL_EV2 = 1.0e-6  # eigenvalues with |λ| < this are projected out as zero modes
+KAPPA_UPPER_BOUND = 1.0001  # numerical excursions above 1 are tolerable up to here
 
 
 # ---------------------------------------------------------------------------
 # Normal-mode analysis
 # ---------------------------------------------------------------------------
 
+
 def normal_modes_from_hessian(
-    H_mw: np.ndarray,
+    H_mw: NDArray[np.float64],
     n_zero_modes: int = 3,
     expect_saddle: bool = True,
-) -> tuple[float | None, np.ndarray, np.ndarray, int]:
+) -> tuple[float | None, NDArray[np.float64], NDArray[np.float64], int]:
     """Diagonalise a mass-weighted Hessian and return frequency data.
 
     Parameters
@@ -139,7 +141,8 @@ def normal_modes_from_hessian(
         if len(neg_indices) > 0:
             warnings.warn(
                 f"Expected minimum (no negative mode) but found {len(neg_indices)} "
-                f"negative eigenvalues. Treating as warning.", RuntimeWarning,
+                f"negative eigenvalues. Treating as warning.",
+                RuntimeWarning,
             )
         neg_idx = -1
         omega0_eV = None
@@ -157,8 +160,9 @@ def normal_modes_from_hessian(
     return omega0_eV, omegas_eV, eigvecs, _absolute_neg_idx(eigvals, neg_idx, zero_mode_indices)
 
 
-def _absolute_neg_idx(eigvals_full: np.ndarray, neg_idx_kept: int,
-                      zero_mode_indices: np.ndarray) -> int:
+def _absolute_neg_idx(
+    eigvals_full: NDArray[np.float64], neg_idx_kept: int, zero_mode_indices: NDArray[np.intp]
+) -> int:
     """Map neg_idx from the post-zero-mode-removal ordering back to the
     full eigenvalue ordering returned by eigh."""
     if neg_idx_kept < 0:
@@ -173,9 +177,10 @@ def _absolute_neg_idx(eigvals_full: np.ndarray, neg_idx_kept: int,
 # Vineyard prefactor
 # ---------------------------------------------------------------------------
 
+
 def vineyard_prefactor(
-    H_mw_init: np.ndarray,
-    H_mw_sad: np.ndarray,
+    H_mw_init: NDArray[np.float64],
+    H_mw_sad: NDArray[np.float64],
     n_zero_modes: int = 3,
 ) -> float:
     """Compute the Vineyard harmonic prefactor ν₀ in Hz.
@@ -204,10 +209,14 @@ def vineyard_prefactor(
     is dimensionless. We convert one ω to Hz at the end via ω_Hz = ω_eV / (2π·ℏ_eV·s).
     """
     _, omegas_init_eV, _, _ = normal_modes_from_hessian(
-        H_mw_init, n_zero_modes=n_zero_modes, expect_saddle=False,
+        H_mw_init,
+        n_zero_modes=n_zero_modes,
+        expect_saddle=False,
     )
     _, omegas_sad_eV, _, _ = normal_modes_from_hessian(
-        H_mw_sad, n_zero_modes=n_zero_modes, expect_saddle=True,
+        H_mw_sad,
+        n_zero_modes=n_zero_modes,
+        expect_saddle=True,
     )
 
     if len(omegas_init_eV) != len(omegas_sad_eV) + 1:
@@ -230,13 +239,14 @@ def vineyard_prefactor(
 # Coupling matrix Λ (paper eq. 9)
 # ---------------------------------------------------------------------------
 
+
 def coupling_matrix(
-    H_mw_plus: np.ndarray,
-    H_mw_minus: np.ndarray,
-    R: np.ndarray,
+    H_mw_plus: NDArray[np.float64],
+    H_mw_minus: NDArray[np.float64],
+    R: NDArray[np.float64],
     neg_idx: int,
     dQ: float,
-) -> np.ndarray:
+) -> NDArray[np.float64]:
     """Compute Λ from the central FD of the saddle Hessian along Q₀.
 
     Λᵢⱼ = (R^T · ∂H/∂Q₀ · R) with row/col `neg_idx` dropped.
@@ -280,7 +290,7 @@ def coupling_matrix(
     # Drop the negative-mode row/column
     keep_mask = np.ones(Lambda_full.shape[0], dtype=bool)
     keep_mask[neg_idx] = False
-    Lambda = Lambda_full[np.ix_(keep_mask, keep_mask)]
+    Lambda: NDArray[np.float64] = Lambda_full[np.ix_(keep_mask, keep_mask)]
 
     # Symmetrise for numerical hygiene (FD noise can break symmetry)
     Lambda = 0.5 * (Lambda + Lambda.T)
@@ -291,11 +301,12 @@ def coupling_matrix(
 # G matrix (paper eqs. 16-18)
 # ---------------------------------------------------------------------------
 
+
 def build_G(
     omega0_eV: float,
-    omegas_eV: np.ndarray,
-    Lambda: np.ndarray,
-) -> np.ndarray:
+    omegas_eV: NDArray[np.float64],
+    Lambda: NDArray[np.float64],
+) -> NDArray[np.float64]:
     """Assemble the 2N × 2N matrix G from eqs. 16–18.
 
     G = [[A, C],
@@ -310,17 +321,15 @@ def build_G(
     """
     N = len(omegas_eV)
     if Lambda.shape != (N, N):
-        raise ValueError(
-            f"Lambda shape {Lambda.shape} doesn't match omega count {N}"
-        )
+        raise ValueError(f"Lambda shape {Lambda.shape} doesn't match omega count {N}")
 
     w0 = omega0_eV
-    wi = omegas_eV[:, None]   # column → broadcast over j
-    wj = omegas_eV[None, :]   # row → broadcast over i
+    wi = omegas_eV[:, None]  # column → broadcast over j
+    wj = omegas_eV[None, :]  # row → broadcast over i
 
-    D = (wi**2 - wj**2 + w0**2)**2 + (2.0 * wi * w0)**2
+    D = (wi**2 - wj**2 + w0**2) ** 2 + (2.0 * wi * w0) ** 2
 
-    A = Lambda * (w0**2 + (wi + wj)**2) / (2.0 * wi * wj * D)
+    A = Lambda * (w0**2 + (wi + wj) ** 2) / (2.0 * wi * wj * D)
     B = Lambda * w0 / D
     C = -Lambda * (wi**2 - wj**2 - w0**2) / (2.0 * wi * D)
 
@@ -336,7 +345,8 @@ def build_G(
 # κ — Hartree-Fock and RPA
 # ---------------------------------------------------------------------------
 
-def _alpha_h_f(G: np.ndarray) -> tuple[float, float]:
+
+def _alpha_h_f(G: NDArray[np.float64]) -> tuple[float, float]:
     """Compute the Hartree (αₕ) and Fock (α_f) scalars from G.
 
     αₕ = ½ [Tr(G)]²
@@ -350,8 +360,8 @@ def _alpha_h_f(G: np.ndarray) -> tuple[float, float]:
 
 def kappa_hartree_fock(
     omega0_eV: float,
-    omegas_eV: np.ndarray,
-    Lambda: np.ndarray,
+    omegas_eV: NDArray[np.float64],
+    Lambda: NDArray[np.float64],
     T_K: float,
 ) -> float:
     """Hartree–Fock κ (paper eq. 29):  κ_HF = exp(-αₕ · kᵇT).
@@ -374,11 +384,11 @@ def kappa_hartree_fock(
 
 def kappa_rpa(
     omega0_eV: float,
-    omegas_eV: np.ndarray,
-    Lambda: np.ndarray,
+    omegas_eV: NDArray[np.float64],
+    Lambda: NDArray[np.float64],
     T_K: float,
     perturbation_safety: float = 0.5,
-) -> tuple[float, dict]:
+) -> tuple[float, dict[str, float]]:
     """RPA κ (paper eq. 33):
 
         κ_RPA = exp[ -(αₕ + α_f) kᵇT / (1 + α_f kᵇT) ]
@@ -402,12 +412,12 @@ def kappa_rpa(
     kT = KB_EV_PER_K * T_K
     denom = 1.0 + alpha_f * kT
     diagnostics = {
-        'alpha_h': alpha_h,
-        'alpha_f': alpha_f,
-        'kT_eV': kT,
-        'denom': denom,
-        'tr_G': float(np.trace(G)),
-        'omega0_eV': omega0_eV,
+        "alpha_h": alpha_h,
+        "alpha_f": alpha_f,
+        "kT_eV": kT,
+        "denom": denom,
+        "tr_G": float(np.trace(G)),
+        "omega0_eV": omega0_eV,
     }
     if alpha_f * kT > perturbation_safety:
         warnings.warn(
@@ -415,7 +425,7 @@ def kappa_rpa(
             f"{perturbation_safety}; RPA perturbation theory unreliable.",
             RuntimeWarning,
         )
-        return float('nan'), diagnostics
+        return float("nan"), diagnostics
 
     exponent = -(alpha_h + alpha_f) * kT / denom
     kappa = float(np.exp(exponent))
@@ -424,5 +434,5 @@ def kappa_rpa(
             f"kappa_RPA={kappa} > 1; perturbation theory may have failed.",
             RuntimeWarning,
         )
-        return float('nan'), diagnostics
+        return float("nan"), diagnostics
     return kappa, diagnostics

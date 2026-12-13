@@ -58,6 +58,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from .dissolution_rate import DissolutionParams, dissolution_rate, e_bare
 from .processes import (
@@ -409,7 +410,7 @@ def _shell_conditions_from_bucket_key(
     bucket_id: str,
     mover_coord: CoordOffset,
     strict: bool = False,
-) -> tuple:
+) -> tuple[ShellCondition, ...]:
     """Decode `nv1=k_nv2=m` → (ShellCondition(1nn,Vacant,k),
     ShellCondition(2nn,Vacant,m)).
 
@@ -434,14 +435,12 @@ def _shell_conditions_from_bucket_key(
     gating — the runtime fires it whenever the minimal Conditions
     match, exactly v0.2 behaviour.
     """
-    from .processes import ShellCondition  # local import: avoid cycle warnings
-
     try:
         parsed = parse_bucket_key(bucket_id)
     except ValueError:
         return ()
 
-    out: list = []
+    out: list[ShellCondition] = []
     for axis, count in parsed.items():
         if axis == "nv1":
             out.append(
@@ -504,7 +503,7 @@ def _emit_simple_2action_hop(
     1NN directions, m for 2NN), appended after the bucket gates; and an
     unknown bucket axis raises instead of being dropped."""
     _check_min_final_coordination(min_final_coordination)
-    shell_conds: tuple = (
+    shell_conds = (
         _shell_conditions_from_bucket_key(
             bucket_id, mover_coord=direction, strict=min_final_coordination > 0
         )
@@ -654,7 +653,7 @@ def _emit_dissolution_process(
     hist: dict[str, int],
     occupied_species: tuple[str, ...],
     T_K: float,
-    shell: str = "1nn",
+    shell: Literal["1nn", "2nn"] = "1nn",
 ) -> Process:
     """One 1-action dissolution Process: ``mover`` at the anchor -> Vacant,
     gated by the exact occupied-neighbour histogram at the anchor's ``shell``.
@@ -688,7 +687,7 @@ def translate_dissolution_family(
     params: DissolutionParams,
     species: list[str],
     T_K: float,
-    shell: str = "1nn",
+    shell: Literal["1nn", "2nn"] = "1nn",
 ) -> list[Process]:
     """Emit the analytical electrochemical dissolution family.
 
@@ -715,9 +714,7 @@ def translate_dissolution_family(
         for n in range(params.min_coordination, params.max_coordination + 1):
             for hist in compositions_of(n, occupied):
                 out.append(
-                    _emit_dissolution_process(
-                        params, mover, hist, occupied, T_K, shell=shell
-                    )
+                    _emit_dissolution_process(params, mover, hist, occupied, T_K, shell=shell)
                 )
     return out
 
@@ -841,9 +838,7 @@ ADATOM_REVERSE_EA_FLOOR_EV: float | None = None
 # Processes.
 
 
-def prefactor_coverage(
-    rows: list[FamilyBucketRow], style: str = "htst"
-) -> dict[str, str]:
+def prefactor_coverage(rows: list[FamilyBucketRow], style: str = "htst") -> dict[str, str]:
     """Per-family prefactor provenance: ``family_id -> "htst" | "fallback_k0"``.
 
     A family is ``"htst"`` when ``style == "htst"`` and at least one of its

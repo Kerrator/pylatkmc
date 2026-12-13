@@ -2,7 +2,7 @@
 
 Builds `ni_example` from its committed proclist and launches it as a singleton
 and under the mpirun it was built with. Each failure test reuses the output
-folder of a successful run, so a stale summary would show. An MPMD launch gives
+folder of a successful run, so a stale summary would show. A shell wrapper gives
 each rank its own input file, which lets one chosen rank fail.
 
   * setup failure: counted in n_failed, no summary left for that replica, every
@@ -82,20 +82,38 @@ class _Job:
         that the launcher does not kill the ranks that have yet to exit. The job
         status is then the highest rank status.
         """
-        args = [[] if kind == "no_argument" else [f"{kind}.ini"] for kind in kinds]
+        inputs = ["" if kind == "no_argument" else f"{kind}.ini" for kind in kinds]
         if not launcher:
-            (arg,) = args
-            rc, err = self._spawn([str(self.binary), *arg])
+            (input_file,) = inputs
+            args = [input_file] if input_file else []
+            rc, err = self._spawn([str(self.binary), *args])
             return rc, [rc], err
         if not self.mpirun:
             pytest.skip("no mpirun that can launch here")
-        cmd = [self.mpirun, "--oversubscribe"]
         records = [self.work / f"status{i}" for i in range(len(kinds))]
-        for i, arg in enumerate(args):
-            records[i].unlink(missing_ok=True)
-            cmd += [":"] if i else []
-            cmd += ["-n", "1", "sh", "-c", 'out=$1; shift; "$@"; echo $? > "$out"']
-            cmd += ["sh", str(records[i]), str(self.binary), *arg]
+        for record in records:
+            record.unlink(missing_ok=True)
+
+        # Use one application context. With MCA file settings, PMIx 5.0.9 can
+        # crash in setup_fork before launching colon-separated applications.
+        # Pass filenames as positional arguments, with "" meaning no argument.
+        wrapper = """
+            rank=${OMPI_COMM_WORLD_RANK:-${PMI_RANK:-${PMIX_RANK:?}}}
+            shift "$rank"
+            if [ -n "$1" ]; then "$0" "$1"; else "$0"; fi
+            echo $? > "status$rank"
+        """
+        cmd = [
+            self.mpirun,
+            "--oversubscribe",
+            "-n",
+            str(len(kinds)),
+            "sh",
+            "-c",
+            wrapper,
+            str(self.binary),
+            *inputs,
+        ]
         rc, err = self._spawn(cmd)
         assert rc == 0, err
         statuses = [int(r.read_text()) for r in records]

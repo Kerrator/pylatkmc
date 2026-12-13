@@ -12,12 +12,16 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 # Make `tools/` importable.
 TOOLS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS_DIR))
+
+if TYPE_CHECKING:
+    from sim_discovery_dual import DualCell
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +51,9 @@ def test_compute_D_returns_nan_for_zero_time() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _write_pykmc_summary(path: Path, msd_final: list[float], t_end: float, n_events: int = 10) -> None:
+def _write_pykmc_summary(
+    path: Path, msd_final: list[float], t_end: float, n_events: int = 10
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
         json.dump(
@@ -66,7 +72,12 @@ def _write_pykmc_summary(path: Path, msd_final: list[float], t_end: float, n_eve
 
 
 def _write_pylat_aggregate(
-    path: Path, msd_mean: float, msd_std: float, t_end: float, n_replicas: int = 4, n_steps: int = 500_000
+    path: Path,
+    msd_mean: float,
+    msd_std: float,
+    t_end: float,
+    n_replicas: int = 4,
+    n_steps: int = 500_000,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
@@ -112,7 +123,7 @@ def test_pykmc_row_mean_and_sem(tmp_path: Path) -> None:
 
     row = pykmc_row(cell)
     assert row is not None
-    assert row.MSD_A2 == pytest.approx(20.0)
+    assert pytest.approx(20.0) == row.MSD_A2
     # sample std of [10, 20, 30] = sqrt(((10-20)^2+(20-20)^2+(30-20)^2)/2) = sqrt(100) = 10
     # sem = 10 / sqrt(3) ≈ 5.77
     assert row.MSD_sem == pytest.approx(10.0 / math.sqrt(3), rel=1e-6)
@@ -151,13 +162,19 @@ def test_pylat_row_sem_uses_replica_count(tmp_path: Path) -> None:
     from sim_discovery_dual import DualCell
 
     cell_dir = tmp_path / "pl"
-    _write_pylat_aggregate(cell_dir / "aggregate_summary.json", msd_mean=1000.0, msd_std=100.0, t_end=0.04, n_replicas=4)
+    _write_pylat_aggregate(
+        cell_dir / "aggregate_summary.json",
+        msd_mean=1000.0,
+        msd_std=100.0,
+        t_end=0.04,
+        n_replicas=4,
+    )
     cell = DualCell("100Ni", 1, 500.0, None, cell_dir)
     from compare_grid_vs_pykmc import pylat_row
 
     row = pylat_row(cell)
     assert row is not None
-    assert row.MSD_A2 == pytest.approx(1000.0)
+    assert pytest.approx(1000.0) == row.MSD_A2
     # sem = 100 / sqrt(4) = 50
     assert row.MSD_sem == pytest.approx(50.0)
     assert row.n_replicas == 4
@@ -176,7 +193,7 @@ def _write_full_pair(
     n_events: int = 10,
     msd_final: list[float] | None = None,
     n_frames: int = 2001,
-) -> "DualCell":
+) -> DualCell:
     """Helper: write a paired (pyKMC, pylatkmc) cell with arbitrary t_end values."""
     from sim_discovery_dual import DualCell
 
@@ -200,7 +217,9 @@ def _write_full_pair(
             f,
         )
     pl_dir = tmp_path / "pl"
-    _write_pylat_aggregate(pl_dir / "aggregate_summary.json", msd_mean=2.0e6, msd_std=1e5, t_end=t_pl, n_steps=500_000)
+    _write_pylat_aggregate(
+        pl_dir / "aggregate_summary.json", msd_mean=2.0e6, msd_std=1e5, t_end=t_pl, n_steps=500_000
+    )
 
     class _FakeSim:
         path = pk_dir
@@ -223,9 +242,7 @@ def test_plan_cell_skips_truncated_trajectory(tmp_path: Path) -> None:
     with the truncation-specific reason."""
     from timealigned_sweep import plan_cell
 
-    cell = _write_full_pair(
-        tmp_path, t_pk=0.5, t_pl=0.04, n_events=7, msd_final=[0.0], n_frames=1
-    )
+    cell = _write_full_pair(tmp_path, t_pk=0.5, t_pl=0.04, n_events=7, msd_final=[0.0], n_frames=1)
     plan = plan_cell(cell)
     assert not plan.is_runnable
     assert "under-sampled" in plan.skip_reason

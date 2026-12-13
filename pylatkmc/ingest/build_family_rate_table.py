@@ -18,6 +18,7 @@ Run with:
         --input  lattice_event_classification/classified_events_with_families.csv \\
         --output lattice_event_classification/rate_lookup_table_family.csv
 """
+
 from __future__ import annotations
 
 import argparse
@@ -32,23 +33,23 @@ sys.path.insert(0, str(Path(__file__).parent))
 from .families import FAMILY_REGISTRY, canonical_family_id
 
 
-def _barrier_stats(barriers: pd.Series) -> dict:
+def _barrier_stats(barriers: pd.Series) -> dict[str, float]:
     n = len(barriers)
     if n == 0:
         return {
             "n_events": 0,
             "Ea_mean_eV": float("nan"),
-            "Ea_std_eV":  float("nan"),
-            "Ea_min_eV":  float("nan"),
-            "Ea_max_eV":  float("nan"),
+            "Ea_std_eV": float("nan"),
+            "Ea_min_eV": float("nan"),
+            "Ea_max_eV": float("nan"),
             "Ea_median_eV": float("nan"),
         }
     return {
-        "n_events":     n,
-        "Ea_mean_eV":   float(barriers.mean()),
-        "Ea_std_eV":    float(barriers.std()) if n > 1 else 0.0,
-        "Ea_min_eV":    float(barriers.min()),
-        "Ea_max_eV":    float(barriers.max()),
+        "n_events": n,
+        "Ea_mean_eV": float(barriers.mean()),
+        "Ea_std_eV": float(barriers.std()) if n > 1 else 0.0,
+        "Ea_min_eV": float(barriers.min()),
+        "Ea_max_eV": float(barriers.max()),
         "Ea_median_eV": float(barriers.median()),
     }
 
@@ -144,80 +145,100 @@ def build_family_table(assigned_df: pd.DataFrame) -> pd.DataFrame:
     for family in FAMILY_REGISTRY:
         fam_accepted = accepted[accepted["family_id"] == family.family_id]
         if not family.fit_barrier:
-            rows.append({
-                "family_id":         family.family_id,
-                "family_name":       family.family_name,
-                "family_bucket_id":  "*",
-                "family_bucket_name": "*",
-                "site_motion_template": family.movement_template,
-                "environment_rule":  family.environment_rule.__name__,
-                "n_events":          int(len(fam_accepted)),
-                "Ea_mean_eV":        float("nan"),
-                "Ea_std_eV":         float("nan"),
-                "Ea_min_eV":         float("nan"),
-                "Ea_max_eV":         float("nan"),
-                "Ea_median_eV":      float("nan"),
-                "source_filter":     "excluded:fit_barrier=False",
-                "representative_row_indices": "[]",
-            })
+            rows.append(
+                {
+                    "family_id": family.family_id,
+                    "family_name": family.family_name,
+                    "family_bucket_id": "*",
+                    "family_bucket_name": "*",
+                    "site_motion_template": family.movement_template,
+                    "environment_rule": family.environment_rule.__name__,
+                    "n_events": int(len(fam_accepted)),
+                    "Ea_mean_eV": float("nan"),
+                    "Ea_std_eV": float("nan"),
+                    "Ea_min_eV": float("nan"),
+                    "Ea_max_eV": float("nan"),
+                    "Ea_median_eV": float("nan"),
+                    "source_filter": "excluded:fit_barrier=False",
+                    "representative_row_indices": "[]",
+                }
+            )
             continue
 
         if len(fam_accepted) == 0:
-            rows.append({
-                "family_id":         family.family_id,
-                "family_name":       family.family_name,
-                "family_bucket_id":  "(empty)",
-                "family_bucket_name": "(no sampled events)",
-                "site_motion_template": family.movement_template,
-                "environment_rule":  family.environment_rule.__name__,
-                "n_events":          0,
-                "Ea_mean_eV":        float("nan"),
-                "Ea_std_eV":         float("nan"),
-                "Ea_min_eV":         float("nan"),
-                "Ea_max_eV":         float("nan"),
-                "Ea_median_eV":      float("nan"),
-                "source_filter":     "accepted; audit_excluded=False",
-                "representative_row_indices": "[]",
-            })
+            rows.append(
+                {
+                    "family_id": family.family_id,
+                    "family_name": family.family_name,
+                    "family_bucket_id": "(empty)",
+                    "family_bucket_name": "(no sampled events)",
+                    "site_motion_template": family.movement_template,
+                    "environment_rule": family.environment_rule.__name__,
+                    "n_events": 0,
+                    "Ea_mean_eV": float("nan"),
+                    "Ea_std_eV": float("nan"),
+                    "Ea_min_eV": float("nan"),
+                    "Ea_max_eV": float("nan"),
+                    "Ea_median_eV": float("nan"),
+                    "source_filter": "accepted; audit_excluded=False",
+                    "representative_row_indices": "[]",
+                }
+            )
             continue
 
         for bucket, grp in fam_accepted.groupby("family_bucket_id", sort=True):
             stats = _barrier_stats(grp["energy_barrier"])
             rep_idx = grp.index[:5].tolist()
-            rows.append({
-                "family_id":         family.family_id,
-                "family_name":       family.family_name,
-                "family_bucket_id":  bucket,
-                "family_bucket_name": bucket,  # same until a namer function lands
-                "site_motion_template": family.movement_template,
-                "environment_rule":  family.environment_rule.__name__,
-                **stats,
-                "source_filter":     "accepted; audit_excluded=False",
-                "representative_row_indices": json.dumps(list(map(int, rep_idx))),
-            })
+            rows.append(
+                {
+                    "family_id": family.family_id,
+                    "family_name": family.family_name,
+                    "family_bucket_id": bucket,
+                    "family_bucket_name": bucket,  # same until a namer function lands
+                    "site_motion_template": family.movement_template,
+                    "environment_rule": family.environment_rule.__name__,
+                    **stats,
+                    "source_filter": "accepted; audit_excluded=False",
+                    "representative_row_indices": json.dumps(list(map(int, rep_idx))),
+                }
+            )
     return pd.DataFrame(rows)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--input",  type=Path,
-                    default=Path("lattice_event_classification/classified_events_with_families.csv"))
-    ap.add_argument("--output", type=Path,
-                    default=Path("lattice_event_classification/rate_lookup_table_family.csv"))
-    ap.add_argument("--prefactors", type=Path,
-                    default=Path("lattice_event_classification/family_prefactors.csv"),
-                    help="per-FAMILY HTST nu0 (motif,nu0_Hz); fallback tier of the nu0_Hz join")
-    ap.add_argument("--prefactors-bucket", type=Path,
-                    default=Path("lattice_event_classification/family_prefactors_bucket.csv"),
-                    help="per-BUCKET HTST nu0 (family_id,family_bucket_id,nu0_Hz); primary tier")
+    ap.add_argument(
+        "--input",
+        type=Path,
+        default=Path("lattice_event_classification/classified_events_with_families.csv"),
+    )
+    ap.add_argument(
+        "--output",
+        type=Path,
+        default=Path("lattice_event_classification/rate_lookup_table_family.csv"),
+    )
+    ap.add_argument(
+        "--prefactors",
+        type=Path,
+        default=Path("lattice_event_classification/family_prefactors.csv"),
+        help="per-FAMILY HTST nu0 (motif,nu0_Hz); fallback tier of the nu0_Hz join",
+    )
+    ap.add_argument(
+        "--prefactors-bucket",
+        type=Path,
+        default=Path("lattice_event_classification/family_prefactors_bucket.csv"),
+        help="per-BUCKET HTST nu0 (family_id,family_bucket_id,nu0_Hz); primary tier",
+    )
     args = ap.parse_args()
 
     print(f"[build_family_rate_table] reading {args.input}")
     df = pd.read_csv(args.input)
-    print(f"  {len(df)} rows; "
-          f"accepted={int((df['assignment_status']=='accepted').sum())}, "
-          f"excluded={int((df['assignment_status']=='excluded').sum())}, "
-          f"unresolved={int((df['assignment_status']=='unresolved').sum())}")
+    print(
+        f"  {len(df)} rows; "
+        f"accepted={int((df['assignment_status'] == 'accepted').sum())}, "
+        f"excluded={int((df['assignment_status'] == 'excluded').sum())}, "
+        f"unresolved={int((df['assignment_status'] == 'unresolved').sum())}"
+    )
 
     tbl = build_family_table(df)
 
@@ -228,22 +249,25 @@ def main() -> int:
     family_nu0 = load_family_nu0(args.prefactors)
     tbl = attach_nu0(tbl, bucket_nu0, family_nu0)
     src = tbl["nu0_source"].value_counts().to_dict()
-    print(f"[build_family_rate_table] HTST nu0: {len(bucket_nu0)} per-bucket + "
-          f"{len(family_nu0)} per-family sources; row provenance {src}")
+    print(
+        f"[build_family_rate_table] HTST nu0: {len(bucket_nu0)} per-bucket + "
+        f"{len(family_nu0)} per-family sources; row provenance {src}"
+    )
 
     # Sort: fit_barrier families first (populated), then empty, then visible-only.
     tbl["_sort_group"] = 0
     tbl.loc[tbl["source_filter"].str.startswith("excluded"), "_sort_group"] = 2
     tbl.loc[tbl["n_events"] == 0, "_sort_group"] = 1
-    tbl = tbl.sort_values(["_sort_group", "family_id", "family_bucket_id"]).drop(columns="_sort_group")
+    tbl = tbl.sort_values(["_sort_group", "family_id", "family_bucket_id"]).drop(
+        columns="_sort_group"
+    )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     tbl.to_csv(args.output, index=False)
     print(f"[build_family_rate_table] wrote {args.output}")
     print(f"  {len(tbl)} rows total:")
     n_populated = int((tbl["n_events"] > 0).sum())
-    n_empty     = int(((tbl["n_events"] == 0)
-                       & tbl["source_filter"].str.startswith("accepted")).sum())
+    n_empty = int(((tbl["n_events"] == 0) & tbl["source_filter"].str.startswith("accepted")).sum())
     n_visible_only = int(tbl["source_filter"].str.startswith("excluded").sum())
     print(f"    {n_populated} populated buckets")
     print(f"    {n_empty} declared-but-empty buckets")
@@ -251,9 +275,9 @@ def main() -> int:
 
     print("\n=== populated rows ===")
     cols = ["family_id", "family_bucket_id", "n_events", "Ea_mean_eV", "Ea_std_eV"]
-    with pd.option_context("display.max_rows", None,
-                           "display.width", 120,
-                           "display.max_colwidth", 40):
+    with pd.option_context(
+        "display.max_rows", None, "display.width", 120, "display.max_colwidth", 40
+    ):
         print(tbl[tbl["n_events"] > 0][cols].to_string(index=False))
     return 0
 

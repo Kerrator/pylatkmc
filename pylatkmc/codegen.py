@@ -102,7 +102,10 @@ def evaluate_template(template: str, **context: Any) -> str:
             f"----- compiled Python -----\n{compiled_src}\n"
             f"---------------------------"
         ) from e
-    return namespace["result"]
+    result = namespace["result"]
+    if not isinstance(result, str):
+        raise TypeError("template result must be a string")
+    return result
 
 
 def render_template_file(template_name: str, spec: ModelSpec, **extra: Any) -> str:

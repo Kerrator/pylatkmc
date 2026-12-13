@@ -74,7 +74,9 @@ def build_curated_catalogue(
         report_path.write_text(json.dumps(report, indent=2, default=str))
 
     tbl = build_family_table(assigned)
-    tbl = attach_nu0(tbl, load_bucket_nu0(prefactors_bucket_csv), load_family_nu0(prefactors_family_csv))
+    tbl = attach_nu0(
+        tbl, load_bucket_nu0(prefactors_bucket_csv), load_family_nu0(prefactors_family_csv)
+    )
     out_rate_csv.parent.mkdir(parents=True, exist_ok=True)
     tbl.to_csv(out_rate_csv, index=False)
     return assigned, tbl
@@ -84,10 +86,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--events", type=Path, default=_LEC / "classified_events.csv")
     audit_src = ap.add_mutually_exclusive_group(required=True)
-    audit_src.add_argument("--audit", type=Path,
-                           help="audit_log.csv of human verdicts (per-user state)")
-    audit_src.add_argument("--no-audit", action="store_true",
-                           help="apply no human verdicts")
+    audit_src.add_argument(
+        "--audit", type=Path, help="audit_log.csv of human verdicts (per-user state)"
+    )
+    audit_src.add_argument("--no-audit", action="store_true", help="apply no human verdicts")
     ap.add_argument("--out-events", type=Path, default=_LEC / "classified_events_with_families.csv")
     ap.add_argument("--out-rate", type=Path, default=_LEC / "rate_lookup_table_family.csv")
     ap.add_argument("--report", type=Path, default=_LEC / "family_assignment_report.json")
@@ -99,13 +101,22 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"[curated-catalogue] events={args.events}  audit={args.audit or 'none'}")
     assigned, tbl = build_curated_catalogue(
-        args.events, args.audit, args.out_events, args.out_rate,
-        args.prefactors_bucket, args.prefactors, args.report,
+        args.events,
+        args.audit,
+        args.out_events,
+        args.out_rate,
+        args.prefactors_bucket,
+        args.prefactors,
+        args.report,
     )
     n_acc = int((assigned["assignment_status"] == "accepted").sum())
     src = tbl["nu0_source"].value_counts().to_dict()
-    print(f"[curated-catalogue] assigned {len(assigned)} events ({n_acc} accepted) -> {args.out_events}")
-    print(f"[curated-catalogue] rate table {len(tbl)} buckets; nu0 provenance {src} -> {args.out_rate}")
+    print(
+        f"[curated-catalogue] assigned {len(assigned)} events ({n_acc} accepted) -> {args.out_events}"
+    )
+    print(
+        f"[curated-catalogue] rate table {len(tbl)} buckets; nu0 provenance {src} -> {args.out_rate}"
+    )
     return 0
 
 
