@@ -124,7 +124,7 @@ def _most_shared_coord(
     return most[0]
 
 
-def _coord_sort_key(coord: CoordOffset) -> tuple:
+def _coord_sort_key(coord: CoordOffset) -> tuple[str]:
     """Stable sort key for a CoordOffset.
 
     Returns a tuple of the coord's string representation that orders
@@ -307,7 +307,7 @@ def _emit_leaf_adds(
     # Collect unique (coord, shell, species) triples used by any
     # ShellCondition on any leaf Process. Order them by their stable
     # variable name to keep proclist.c byte-deterministic.
-    triples: dict[tuple, str] = {}
+    triples: dict[tuple[CoordOffset, str, str], str] = {}
     for p in leaf_processes:
         for sc in _leaf_checks(p):
             key = _sc_triple(sc)
@@ -552,8 +552,7 @@ def emit_rate_table(processes: list[Process]) -> str:
     lines = [
         "typedef struct { double prefactor_Hz; double Ea_eV; "
         "int32_t is_electrochemical; int32_t _pad; } RateConst;",
-        '_Static_assert(sizeof(RateConst) == 24, '
-        '"RateConst layout drift vs proclist.h");',
+        '_Static_assert(sizeof(RateConst) == 24, "RateConst layout drift vs proclist.h");',
         "static const RateConst rate_table[N_PROCS] = {",
     ]
     for p in processes:

@@ -69,9 +69,18 @@ def test_regenerated_model_compiles(tmp_path: Path) -> None:
 
     build_dir = tmp_path / "build"
     cfg = subprocess.run(
-        ["cmake", "-B", str(build_dir), "-S", str(REPO_ROOT),
-         "-DMODEL=ni_example", "-DREQUIRE_GENERATED=ON"],
-        capture_output=True, text=True, check=False,
+        [
+            "cmake",
+            "-B",
+            str(build_dir),
+            "-S",
+            str(REPO_ROOT),
+            "-DMODEL=ni_example",
+            "-DREQUIRE_GENERATED=ON",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if cfg.returncode != 0:
         if "MPI" in cfg.stderr:
@@ -79,7 +88,9 @@ def test_regenerated_model_compiles(tmp_path: Path) -> None:
         raise AssertionError(f"cmake configure failed:\n{cfg.stdout}\n{cfg.stderr}")
     bld = subprocess.run(
         ["cmake", "--build", str(build_dir), "-j", "4"],
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert bld.returncode == 0, f"cmake build failed:\n{bld.stdout}\n{bld.stderr}"
     assert (build_dir / "pylatkmc_ni_example").is_file()

@@ -119,9 +119,7 @@ def pykmc_row(cell: DualCell, view: str = "full_time") -> Row | None:
         return None
     arr = np.asarray(msd_list, dtype=float)
     msd_mean = float(arr.mean())
-    msd_sem = (
-        float(arr.std(ddof=1) / math.sqrt(n_vac_actual)) if n_vac_actual > 1 else 0.0
-    )
+    msd_sem = float(arr.std(ddof=1) / math.sqrt(n_vac_actual)) if n_vac_actual > 1 else 0.0
     t_end = float(s["total_sim_time"])
     n_frames = int(s.get("n_frames") or 0)
     n_events = int(s.get("n_events") or 0)
@@ -201,11 +199,10 @@ def build_long_form(cells: list[DualCell]) -> list[Row]:
     return rows
 
 
-def time_aligned_rows(
-    timealigned_root: Path = (
-        Path(__file__).resolve().parent / "comparison_output" / "timealigned"
-    ),
-) -> list[Row]:
+_TIMEALIGNED_ROOT = Path(__file__).resolve().parent / "comparison_output" / "timealigned"
+
+
+def time_aligned_rows(timealigned_root: Path = _TIMEALIGNED_ROOT) -> list[Row]:
     """Load Phase 2 outputs (one ``output/aggregate_summary.json`` per
     re-run cell) and emit ``view='time_aligned'`` rows.
 
@@ -248,7 +245,7 @@ def time_aligned_rows(
                 slab_id="100Ni_grid",
                 n_steps_or_frames=n_steps,
                 source_path=str(agg),
-                notes=f"Phase 2 re-run with max_time_s set to pyKMC.t_end*1.05",
+                notes="Phase 2 re-run with max_time_s set to pyKMC.t_end*1.05",
             )
         )
     return rows

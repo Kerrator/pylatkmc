@@ -26,6 +26,7 @@ skipped (so CI without a built binary doesn't fail spuriously).
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -36,7 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BINARY = REPO_ROOT / "build" / "pylatkmc_ni_fe_cr_v1"
 CONFIG = REPO_ROOT / "models/ni_fe_cr_v1/examples/full_100Ni/configs/1vac_T500.kmcinit"
 PROCLIST = REPO_ROOT / "models/ni_fe_cr_v1/generated/proclist.c"
-MPIRUN = "/Users/stephenkerr/openmpi/bin/mpirun"
+MPIRUN = shutil.which("mpirun")
 
 
 def _load_proc_enum(proclist_path: Path) -> dict[int, str]:
@@ -78,16 +79,13 @@ def _binary_is_stale() -> bool:
 
 
 @pytest.mark.skipif(
-    not BINARY.is_file()
-    or not CONFIG.is_file()
-    or not PROCLIST.is_file()
-    or not Path(MPIRUN).is_file(),
+    not BINARY.is_file() or not CONFIG.is_file() or not PROCLIST.is_file() or MPIRUN is None,
     reason="binary, config, proclist, or mpirun not available",
 )
 @pytest.mark.skipif(
     BINARY.is_file() and PROCLIST.is_file() and _binary_is_stale(),
     reason="build/pylatkmc_ni_fe_cr_v1 is older than generated/proclist.c — "
-           "rebuild before trusting proc-id → name decoding",
+    "rebuild before trusting proc-id → name decoding",
 )
 def test_one_vac_never_fires_high_nv1_buckets(tmp_path: Path) -> None:
     """Run a short 5k-step trajectory on a 1-vac config and assert no

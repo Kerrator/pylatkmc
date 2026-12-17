@@ -25,12 +25,8 @@ the eye can compare same-slab pairs and within-engine slab variation.
 from __future__ import annotations
 
 import json
-import sys
 from dataclasses import dataclass
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sim_discovery_dual import load_pykmc_summary  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]  # kmc/
 ARCHIVE_DIR = REPO_ROOT / "_archive" / "latkmc" / "examples"
@@ -45,20 +41,9 @@ PYLAT_GRID = (
 )
 PYKMC_GRID_PARENT = REPO_ROOT / "Data" / "Research" / "100Ni" / "1vac" / "T500"
 OUT_PLOT = (
-    REPO_ROOT
-    / "pylatkmc"
-    / "tools"
-    / "comparison_output"
-    / "plots"
-    / "D_vs_engine_T500_1vac.png"
+    REPO_ROOT / "pylatkmc" / "tools" / "comparison_output" / "plots" / "D_vs_engine_T500_1vac.png"
 )
-OUT_CSV = (
-    REPO_ROOT
-    / "pylatkmc"
-    / "tools"
-    / "comparison_output"
-    / "longtime_supplement.csv"
-)
+OUT_CSV = REPO_ROOT / "pylatkmc" / "tools" / "comparison_output" / "longtime_supplement.csv"
 
 
 @dataclass(frozen=True)
@@ -119,9 +104,7 @@ def _load_pykmc_grid_cell() -> Bar | None:
     import statistics
 
     msd_mean = statistics.mean(msd_list)
-    msd_sem = (
-        statistics.stdev(msd_list) / (len(msd_list) ** 0.5) if len(msd_list) > 1 else 0.0
-    )
+    msd_sem = statistics.stdev(msd_list) / (len(msd_list) ** 0.5) if len(msd_list) > 1 else 0.0
     t = float(s["total_sim_time"])
     D = msd_mean / (6.0 * t) if t > 0 else float("nan")
     return Bar(
@@ -224,7 +207,7 @@ def plot_bars(bars: list[Bar], out_path: Path) -> None:
     ax.set_title(
         "T=500 K, 1 vacancy: D per slab and engine\n"
         "Same-slab pyKMC vs pylatkmc bars test the user's "
-        "\"1-vac line-up\" hypothesis"
+        '"1-vac line-up" hypothesis'
     )
     ax.legend()
     ax.grid(True, axis="y", which="both", alpha=0.3)

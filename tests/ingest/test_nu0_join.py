@@ -12,11 +12,13 @@ from pylatkmc.ingest.build_family_rate_table import (
 
 
 def _tbl():
-    return pd.DataFrame({
-        "family_id": ["surface_1NN_inplane", "surface_1NN_inplane", "bulk_1NN_inplane"],
-        "family_bucket_id": ["nv1=0_nv2=1", "nv1=4_nv2=0", "nv1=0"],
-        "n_events": [10, 5, 0],
-    })
+    return pd.DataFrame(
+        {
+            "family_id": ["surface_1NN_inplane", "surface_1NN_inplane", "bulk_1NN_inplane"],
+            "family_bucket_id": ["nv1=0_nv2=1", "nv1=4_nv2=0", "nv1=0"],
+            "n_events": [10, 5, 0],
+        }
+    )
 
 
 def test_attach_nu0_precedence():
@@ -36,12 +38,14 @@ def test_attach_nu0_precedence():
 
 def test_load_bucket_nu0(tmp_path):
     p = tmp_path / "fp_bucket.csv"
-    pd.DataFrame({
-        "family_id": ["surface_1NN_inplane", "subsurface_1NN_inplane"],
-        "family_bucket_id": ["nv1=0_nv2=1", "nv1=0_nv2=1"],
-        "T_K": [500.0, 500.0],
-        "nu0_Hz": [1.58e13, float("nan")],  # NaN row dropped
-    }).to_csv(p, index=False)
+    pd.DataFrame(
+        {
+            "family_id": ["surface_1NN_inplane", "subsurface_1NN_inplane"],
+            "family_bucket_id": ["nv1=0_nv2=1", "nv1=0_nv2=1"],
+            "T_K": [500.0, 500.0],
+            "nu0_Hz": [1.58e13, float("nan")],  # NaN row dropped
+        }
+    ).to_csv(p, index=False)
     m = load_bucket_nu0(p)
     assert m == {("surface_1NN_inplane", "nv1=0_nv2=1"): 1.58e13}
 

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
+from numpy.typing import NDArray
 
 # We intentionally lazy-import ASE / LAMMPS bits inside the functions so this
 # module can be imported in test environments that don't have LAMMPS on PATH.
@@ -37,12 +38,13 @@ import numpy as np
 # strings, so this is never evaluated at import time).
 if TYPE_CHECKING:
     from ase.calculators.lammpsrun import LAMMPS
+    from ase.vibrations import Vibrations
 
 # ---------------------------------------------------------------------------
 # Convention constants (mirrors kappa_rpa.py)
 # ---------------------------------------------------------------------------
-DEFAULT_DISPLACEMENT_X = 0.01   # Å, finite-difference step for Hessian
-DEFAULT_DELTA_Q0 = 0.05         # √(amu)·Å, central FD along negative mode
+DEFAULT_DISPLACEMENT_X = 0.01  # Å, finite-difference step for Hessian
+DEFAULT_DELTA_Q0 = 0.05  # √(amu)·Å, central FD along negative mode
 LAMMPS_EXEC = os.environ.get("LAMMPS_COMMAND", "/opt/homebrew/bin/lmp_serial")
 NI_MASS_AMU = 58.6934
 
@@ -51,11 +53,12 @@ NI_MASS_AMU = 58.6934
 # Atom selection: which atoms are "free" for the Hessian?
 # ---------------------------------------------------------------------------
 
+
 def select_free_atoms(
-    positions: np.ndarray,
+    positions: NDArray[np.float64],
     move_atom_idx: int,
     radius: float = 6.0,
-) -> np.ndarray:
+) -> NDArray[np.intp]:
     """Select atoms within `radius` of the moving atom as 'free' for Hessian.
 
     Default 6 Å captures up to 2NN (~3.52 Å) plus a buffer, which is
@@ -80,16 +83,17 @@ def select_free_atoms(
     """
     centre = positions[move_atom_idx]
     dists = np.linalg.norm(positions - centre, axis=1)
-    return np.where(dists <= radius)[0]
+    return np.flatnonzero(dists <= radius)
 
 
 # ---------------------------------------------------------------------------
 # LAMMPS calculator factory
 # ---------------------------------------------------------------------------
 
+
 def make_lammps_calculator(
     potential_path: str,
-    species_map: dict,
+    species_map: dict[str, int],
     tmp_dir: str | None = None,
 ) -> LAMMPS:
     """Build an ASE LAMMPS calculator for the given EAM potential.
@@ -108,17 +112,15 @@ def make_lammps_calculator(
     LAMMPS calculator instance configured for static energy/force calls.
     """
     from ase.calculators.lammpsrun import LAMMPS
+
     potential_path = os.path.abspath(potential_path)
     sym_in_order = sorted(species_map.keys(), key=lambda s: species_map[s])
     pair_coeff = f"* * {potential_path} " + " ".join(sym_in_order)
 
     kwargs = dict(
-        pair_style='eam/alloy',
+        pair_style="eam/alloy",
         pair_coeff=[pair_coeff],
-        masses=[
-            f"{species_map[sym]} {_mass_for_symbol(sym):.4f}"
-            for sym in sym_in_order
-        ],
+        masses=[f"{species_map[sym]} {_mass_for_symbol(sym):.4f}" for sym in sym_in_order],
         specorder=sym_in_order,
         keep_alive=False,
         command=LAMMPS_EXEC,
@@ -127,12 +129,13 @@ def make_lammps_calculator(
         # ASE LAMMPS calls os.mkdir() on tmp_dir without making parents,
         # so we must ensure the parent exists first.
         Path(tmp_dir).parent.mkdir(parents=True, exist_ok=True)
-        kwargs['tmp_dir'] = tmp_dir
+        kwargs["tmp_dir"] = tmp_dir
     return LAMMPS(**kwargs)
 
 
 def _mass_for_symbol(symbol: str) -> float:
     from ase.data import atomic_masses, atomic_numbers
+
     return float(atomic_masses[atomic_numbers[symbol]])
 
 
@@ -140,16 +143,17 @@ def _mass_for_symbol(symbol: str) -> float:
 # Hessian via ASE Vibrations
 # ---------------------------------------------------------------------------
 
+
 def compute_mass_weighted_hessian(
-    positions: np.ndarray,
+    positions: NDArray[np.float64],
     types: Sequence[str],
     cell: Sequence[float],
-    free_indices: Sequence[int],
+    free_indices: Sequence[int] | NDArray[np.intp],
     potential_path: str,
     dx: float = DEFAULT_DISPLACEMENT_X,
     pbc: bool = True,
     workdir: Path | None = None,
-) -> np.ndarray:
+) -> NDArray[np.float64]:
     """Compute the mass-weighted Hessian over `free_indices` only.
 
     Parameters
@@ -202,7 +206,9 @@ def compute_mass_weighted_hessian(
         workdir = Path(tempfile.mkdtemp(prefix="kappa_hessian_"))
     workdir.mkdir(exist_ok=True, parents=True)
     atoms.calc = make_lammps_calculator(
-        potential_path, species_map, tmp_dir=str(workdir / "lmp"),
+        potential_path,
+        species_map,
+        tmp_dir=str(workdir / "lmp"),
     )
 
     cwd = os.getcwd()
@@ -224,10 +230,10 @@ def compute_mass_weighted_hessian(
 
 
 def _extract_mass_weighted_hessian(
-    vib,                     # ase.vibrations.Vibrations instance after .run()
-    free_indices: np.ndarray,
+    vib: Vibrations,
+    free_indices: NDArray[np.intp],
     types: Sequence[str],
-) -> np.ndarray:
+) -> NDArray[np.float64]:
     """Reconstruct the mass-weighted Hessian from ASE's Vibrations cache.
 
     Vibrations stores per-displacement forces; we read them back, build the
@@ -235,6 +241,7 @@ def _extract_mass_weighted_hessian(
         H_mw[ij,kl] = H_FC[ij,kl] / sqrt(m_i × m_k)
     """
     from ase.data import atomic_masses, atomic_numbers
+
     n_free = len(free_indices)
     n_dof = 3 * n_free
 
@@ -242,7 +249,7 @@ def _extract_mass_weighted_hessian(
     # The public API exposes get_frequencies(), but the FC matrix is what
     # we want for downstream κ work. Vibrations.summary() shows it computes
     # H from forces; we recompute here by reading the cached force files.
-    H_FC = np.zeros((n_dof, n_dof))
+    H_FC: NDArray[np.float64] = np.zeros((n_dof, n_dof))
     delta = vib.delta
 
     for i_dof in range(n_dof):
@@ -251,8 +258,8 @@ def _extract_mass_weighted_hessian(
         atom_global = int(free_indices[i_atom_local])
         dir_char = ["x", "y", "z"][i_dir]
         # ASE Vibrations caches displacements as e.g. '13x+', '13x-'
-        f_plus = vib.cache[f'{atom_global}{dir_char}+']['forces']
-        f_minus = vib.cache[f'{atom_global}{dir_char}-']['forces']
+        f_plus = vib.cache[f"{atom_global}{dir_char}+"]["forces"]
+        f_minus = vib.cache[f"{atom_global}{dir_char}-"]["forces"]
         # Central FD: H_FC[i_dof, j_dof] = -dF_j / dx_i
         # (force on atom j when atom i is displaced — sign convention)
         df = -(f_plus - f_minus) / (2.0 * delta)  # shape (n_atoms, 3)
@@ -263,11 +270,9 @@ def _extract_mass_weighted_hessian(
     H_FC = 0.5 * (H_FC + H_FC.T)
 
     # Mass-weight: H_mw[ij,kl] = H_FC[ij,kl] / sqrt(m_i · m_k)
-    masses_free = np.array([
-        atomic_masses[atomic_numbers[types[int(idx)]]] for idx in free_indices
-    ])
+    masses_free = np.array([atomic_masses[atomic_numbers[types[int(idx)]]] for idx in free_indices])
     inv_sqrt_m = 1.0 / np.sqrt(np.repeat(masses_free, 3))
-    H_mw = H_FC * np.outer(inv_sqrt_m, inv_sqrt_m)
+    H_mw: NDArray[np.float64] = H_FC * np.outer(inv_sqrt_m, inv_sqrt_m)
 
     return H_mw
 
@@ -276,16 +281,19 @@ def _extract_mass_weighted_hessian(
 # Three Hessians at saddle: H(sad), H(sad+δê₀), H(sad-δê₀)
 # ---------------------------------------------------------------------------
 
+
 def compute_three_hessians(
-    positions_sad: np.ndarray,
+    positions_sad: NDArray[np.float64],
     types: Sequence[str],
     cell: Sequence[float],
-    free_indices: Sequence[int],
+    free_indices: Sequence[int] | NDArray[np.intp],
     potential_path: str,
     delta_q0: float = DEFAULT_DELTA_Q0,
     dx: float = DEFAULT_DISPLACEMENT_X,
     workdir_root: Path | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, np.ndarray, int]:
+) -> tuple[
+    NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], float, NDArray[np.float64], int
+]:
     """Compute the three Hessians needed for κ_RPA: H(sad), H(sad ± δQ₀).
 
     Steps:
@@ -313,21 +321,27 @@ def compute_three_hessians(
 
     # 1. Saddle Hessian
     H_sad = compute_mass_weighted_hessian(
-        positions_sad, types, cell, free_indices, potential_path,
-        dx=dx, workdir=workdir_root / "sad",
+        positions_sad,
+        types,
+        cell,
+        free_indices,
+        potential_path,
+        dx=dx,
+        workdir=workdir_root / "sad",
     )
 
     # 2. Diagonalise to get the negative-mode eigenvector
     omega0_eV, _, R, neg_idx = normal_modes_from_hessian(
-        H_sad, n_zero_modes=3, expect_saddle=True,
+        H_sad,
+        n_zero_modes=3,
+        expect_saddle=True,
     )
-    eig_neg = R[:, neg_idx]   # length 3 × n_free, mass-weighted Cartesian
+    assert omega0_eV is not None  # expect_saddle=True requires one negative mode
+    eig_neg = R[:, neg_idx]  # length 3 × n_free, mass-weighted Cartesian
 
     # 3. Convert mass-weighted displacement to actual Cartesian
     free_indices = np.asarray(free_indices, dtype=int)
-    masses_free = np.array([
-        atomic_masses[atomic_numbers[types[int(idx)]]] for idx in free_indices
-    ])
+    masses_free = np.array([atomic_masses[atomic_numbers[types[int(idx)]]] for idx in free_indices])
     inv_sqrt_m = 1.0 / np.sqrt(np.repeat(masses_free, 3))
     cartesian_disp = delta_q0 * eig_neg * inv_sqrt_m  # shape (3·n_free,)
     cartesian_disp_per_atom = cartesian_disp.reshape(-1, 3)
@@ -340,12 +354,22 @@ def compute_three_hessians(
 
     # 4. Hessians at the displaced configurations
     H_plus = compute_mass_weighted_hessian(
-        pos_plus, types, cell, free_indices, potential_path,
-        dx=dx, workdir=workdir_root / "plus",
+        pos_plus,
+        types,
+        cell,
+        free_indices,
+        potential_path,
+        dx=dx,
+        workdir=workdir_root / "plus",
     )
     H_minus = compute_mass_weighted_hessian(
-        pos_minus, types, cell, free_indices, potential_path,
-        dx=dx, workdir=workdir_root / "minus",
+        pos_minus,
+        types,
+        cell,
+        free_indices,
+        potential_path,
+        dx=dx,
+        workdir=workdir_root / "minus",
     )
 
     return H_sad, H_plus, H_minus, omega0_eV, R, neg_idx

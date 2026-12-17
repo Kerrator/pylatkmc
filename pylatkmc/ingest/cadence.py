@@ -35,9 +35,7 @@ def count_xyz_frames(traj_path: str | Path) -> int:
             try:
                 natoms = int(header)
             except ValueError as exc:  # malformed; stop counting defensively
-                raise ValueError(
-                    f"{path}: expected an atom-count header, got {header!r}"
-                ) from exc
+                raise ValueError(f"{path}: expected an atom-count header, got {header!r}") from exc
             # skip the comment line + natoms coordinate lines
             for _ in range(natoms + 1):
                 if not f.readline():

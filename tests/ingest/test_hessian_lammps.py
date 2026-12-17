@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-POT_PATH = Path("/Users/stephenkerr/kmc/Data/Research/NiAlH_jea.eam")
+POT_PATH = Path.home() / "kmc/Data/Research/NiAlH_jea.eam"
 LMP_BIN = Path("/opt/homebrew/bin/lmp_serial")
 
 requires_lammps = pytest.mark.skipif(
@@ -34,7 +34,7 @@ def test_hessian_symmetric_and_positive_for_ni_slab():
     from pylatkmc.ingest.htst.hessian_lammps import compute_mass_weighted_hessian
     from pylatkmc.ingest.htst.kappa_rpa import HBAR_EV_S, normal_modes_from_hessian
 
-    slab = fcc100('Ni', size=(3, 3, 4), a=3.524, vacuum=10.0)
+    slab = fcc100("Ni", size=(3, 3, 4), a=3.524, vacuum=10.0)
     positions = slab.get_positions()
     types = slab.get_chemical_symbols()
     cell = slab.cell.diagonal()
@@ -44,10 +44,16 @@ def test_hessian_symmetric_and_positive_for_ni_slab():
     dists = np.linalg.norm(positions - centre, axis=1)
     free = np.argsort(dists)[:4]
 
-    work = Path(tempfile.mkdtemp(prefix='test_hess_'))
+    work = Path(tempfile.mkdtemp(prefix="test_hess_"))
     try:
         H_mw = compute_mass_weighted_hessian(
-            positions, types, cell, free, str(POT_PATH), dx=0.01, workdir=work,
+            positions,
+            types,
+            cell,
+            free,
+            str(POT_PATH),
+            dx=0.01,
+            workdir=work,
         )
         # Shape + symmetry
         assert H_mw.shape == (12, 12)
@@ -55,7 +61,9 @@ def test_hessian_symmetric_and_positive_for_ni_slab():
 
         # Diagonalise; expect no negative modes for bulk-like atoms
         omega0, omegas, _, _ = normal_modes_from_hessian(
-            H_mw, n_zero_modes=3, expect_saddle=False,
+            H_mw,
+            n_zero_modes=3,
+            expect_saddle=False,
         )
         assert omega0 is None, "Should have no imaginary modes for stable cluster"
 
@@ -73,12 +81,14 @@ def test_select_free_atoms_radius():
     """select_free_atoms should pick atoms within radius and exclude others."""
     from pylatkmc.ingest.htst.hessian_lammps import select_free_atoms
 
-    positions = np.array([
-        [0.0, 0.0, 0.0],
-        [2.0, 0.0, 0.0],
-        [10.0, 0.0, 0.0],
-        [0.0, 5.0, 0.0],
-    ])
+    positions = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [0.0, 5.0, 0.0],
+        ]
+    )
     free = select_free_atoms(positions, move_atom_idx=0, radius=5.5)
     # Should include atoms 0, 1, 3 (distances 0, 2, 5); exclude atom 2 (dist 10)
     assert sorted(free.tolist()) == [0, 1, 3]

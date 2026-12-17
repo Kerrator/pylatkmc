@@ -46,31 +46,39 @@ import json
 import tempfile
 import warnings
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+from numpy.typing import NDArray
 
-POT_PATH_DEFAULT = "/Users/stephenkerr/kmc/Data/Research/NiAlH_jea.eam"
+if TYPE_CHECKING:
+    from ase import Atoms
+    from ase.calculators.lammpsrun import LAMMPS
+
+ResultRow = dict[str, str | float | int | bool]
+
+POT_PATH_DEFAULT = str(Path.home() / "kmc/Data/Research/NiAlH_jea.eam")
 
 # ---------------------------------------------------------------------------
 # Result schema — keep stable; ratebuilder.py will consume this
 # ---------------------------------------------------------------------------
 _RESULT_SCHEMA = (
-    "motif",                # surface_1NN_inplane / subsurface_1NN_inplane / etc.
+    "motif",  # surface_1NN_inplane / subsurface_1NN_inplane / etc.
     "T_K",
-    "n_free",               # number of free atoms in the Hessian region
-    "Ea_eV",                # NEB-derived activation energy
-    "omega0_eV",            # ℏω at saddle (imaginary mode)
+    "n_free",  # number of free atoms in the Hessian region
+    "Ea_eV",  # NEB-derived activation energy
+    "omega0_eV",  # ℏω at saddle (imaginary mode)
     "omega0_THz",
-    "nu0_Hz",               # Vineyard prefactor
+    "nu0_Hz",  # Vineyard prefactor
     "nu0_THz",
-    "kappa_RPA",            # RPA recrossing correction (NaN if breakdown)
+    "kappa_RPA",  # RPA recrossing correction (NaN if breakdown)
     "kappa_HF",
     "alpha_h",
     "alpha_f",
-    "alpha_f_kT",           # safety diagnostic for κ_RPA
+    "alpha_f_kT",  # safety diagnostic for κ_RPA
     "k0_assumed_Hz",
-    "rate_correction_factor",   # ν₀·κ / k₀_assumed
-    "saddle_converged",     # whether Dimer refinement converged
+    "rate_correction_factor",  # ν₀·κ / k₀_assumed
+    "saddle_converged",  # whether Dimer refinement converged
     "fmax_at_saddle_eV_per_A",  # post-refinement force on the saddle
     "neb_n_images",
     "free_radius_A",
@@ -84,15 +92,15 @@ _RESULT_SCHEMA = (
 # Slab construction per motif
 # ===========================================================================
 
-def build_slab_for_motif(motif: str,
-                         size=(4, 4, 5), vacuum=10.0, a=3.524):
+
+def build_slab_for_motif(
+    motif: str, size: tuple[int, int, int] = (4, 4, 5), vacuum: float = 10.0, a: float = 3.524
+) -> tuple[Atoms, tuple[float, float, float]]:
     """Build the canonical slab geometry for a given motif.
 
-    Returns (slab_with_vacancy, mover_seed_idx) where:
+    Returns (slab_with_vacancy, mover_seed_pos) where:
         slab_with_vacancy : ASE Atoms with vacancy already removed
-        mover_seed_idx    : index of the atom that will hop (in the slab
-                            BEFORE relaxation; this can shift after FIRE
-                            relaxation but the physical site is preserved)
+        mover_seed_pos    : position of the atom that will hop before relaxation
 
     The slab dimensions are chosen so that:
         size = (4, 4, 5) → 80 atoms - 1 vacancy = 79 atoms
@@ -104,9 +112,10 @@ def build_slab_for_motif(motif: str,
             layer 4 (bottom) : 16 atoms (bottom)
     """
     from ase.build import fcc100
-    slab = fcc100('Ni', size=size, a=a, vacuum=vacuum)
+
+    slab = fcc100("Ni", size=size, a=a, vacuum=vacuum)
     pos = slab.get_positions()
-    z_layers = np.unique(np.round(pos[:, 2], 2))   # ascending; top is last
+    z_layers = np.unique(np.round(pos[:, 2], 2))  # ascending; top is last
     cx = slab.cell[0, 0] / 2
     cy = slab.cell[1, 1] / 2
     nn_dist = a / np.sqrt(2)
@@ -115,8 +124,7 @@ def build_slab_for_motif(motif: str,
         # Vacancy at top layer, centre. Mover = a top-layer 1NN atom.
         target_z = z_layers[-1]
         target_layer = np.where(np.abs(pos[:, 2] - target_z) < 0.1)[0]
-        in_plane_d = np.sqrt((pos[target_layer, 0] - cx) ** 2
-                              + (pos[target_layer, 1] - cy) ** 2)
+        in_plane_d = np.sqrt((pos[target_layer, 0] - cx) ** 2 + (pos[target_layer, 1] - cy) ** 2)
         vac_idx = int(target_layer[np.argmin(in_plane_d)])
         # Mover: a 1NN-of-vacancy atom in the SAME layer.
         # Will be re-identified after vacancy removal.
@@ -128,10 +136,9 @@ def build_slab_for_motif(motif: str,
         # Vacancy at layer 1 (subsurface), centre. Mover = a layer-1 1NN atom.
         if len(z_layers) < 2:
             raise ValueError(f"subsurface_1NN motif needs ≥ 2 layers; got {len(z_layers)}")
-        target_z = z_layers[-2]   # second from top
+        target_z = z_layers[-2]  # second from top
         target_layer = np.where(np.abs(pos[:, 2] - target_z) < 0.1)[0]
-        in_plane_d = np.sqrt((pos[target_layer, 0] - cx) ** 2
-                              + (pos[target_layer, 1] - cy) ** 2)
+        in_plane_d = np.sqrt((pos[target_layer, 0] - cx) ** 2 + (pos[target_layer, 1] - cy) ** 2)
         vac_idx = int(target_layer[np.argmin(in_plane_d)])
         mover_seed_pos = (pos[vac_idx][0] + nn_dist, pos[vac_idx][1], pos[vac_idx][2])
         del slab[vac_idx]
@@ -141,8 +148,7 @@ def build_slab_for_motif(motif: str,
         # Vacancy at top. Mover = a 2NN-of-vacancy (face-diagonal, distance a) atom.
         target_z = z_layers[-1]
         target_layer = np.where(np.abs(pos[:, 2] - target_z) < 0.1)[0]
-        in_plane_d = np.sqrt((pos[target_layer, 0] - cx) ** 2
-                              + (pos[target_layer, 1] - cy) ** 2)
+        in_plane_d = np.sqrt((pos[target_layer, 0] - cx) ** 2 + (pos[target_layer, 1] - cy) ** 2)
         vac_idx = int(target_layer[np.argmin(in_plane_d)])
         mover_seed_pos = (pos[vac_idx][0] + a, pos[vac_idx][1], pos[vac_idx][2])
         del slab[vac_idx]
@@ -155,9 +161,10 @@ def build_slab_for_motif(motif: str,
 # NEB + Dimer saddle refinement
 # ===========================================================================
 
-def _identify_mover_after_relax(positions: np.ndarray,
-                                 mover_seed_pos: tuple[float, float, float],
-                                 tol: float = 1.0) -> int:
+
+def _identify_mover_after_relax(
+    positions: NDArray[np.float64], mover_seed_pos: tuple[float, float, float], tol: float = 1.0
+) -> int:
     """After FIRE relaxation, find the atom closest to the mover_seed_pos.
 
     The seed position was a sketch of where the mover should be in the
@@ -168,22 +175,23 @@ def _identify_mover_after_relax(positions: np.ndarray,
     dists = np.linalg.norm(positions - seed[None, :], axis=1)
     closest = int(np.argmin(dists))
     if dists[closest] > tol:
-        warnings.warn(f"mover seed → closest atom is {dists[closest]:.2f} Å away (>{tol})",
-                       RuntimeWarning)
+        warnings.warn(
+            f"mover seed → closest atom is {dists[closest]:.2f} Å away (>{tol})", RuntimeWarning
+        )
     return closest
 
 
 def find_saddle_via_neb(
-    slab,
+    slab: Atoms,
     mover_seed_pos: tuple[float, float, float],
-    target_displacement: np.ndarray,
+    target_displacement: NDArray[np.float64],
     potential_path: str,
     workdir: Path,
     n_images: int = 7,
     fmax: float = 0.05,
     refine_with_dimer: bool = True,
     dimer_fmax: float = 0.02,
-):
+) -> tuple[Atoms, Atoms, Atoms, int, list[float], bool, float]:
     """NEB to find the saddle, optionally followed by Dimer refinement.
 
     Parameters
@@ -215,12 +223,10 @@ def find_saddle_via_neb(
 
     from .hessian_lammps import make_lammps_calculator
 
-    species_map = {'Ni': 1}
+    species_map = {"Ni": 1}
 
-    def fresh_calc(tag):
-        return make_lammps_calculator(
-            potential_path, species_map, tmp_dir=str(workdir / tag)
-        )
+    def fresh_calc(tag: str) -> LAMMPS:
+        return make_lammps_calculator(potential_path, species_map, tmp_dir=str(workdir / tag))
 
     # 1. Relax initial state
     initial = slab.copy()
@@ -264,23 +270,28 @@ def find_saddle_via_neb(
 
     # 5. Optional Dimer refinement (gives a true saddle, not just NEB-best-image)
     final_fmax = float(np.max(np.linalg.norm(saddle.get_forces(), axis=1)))
-    saddle_converged = (final_fmax < fmax * 2)
+    saddle_converged = final_fmax < fmax * 2
 
     if refine_with_dimer:
         try:
             from ase.dimer import DimerControl, MinModeAtoms, MinModeTranslate
-            d_control = DimerControl(initial_eigenmode_method='displacement',
-                                      displacement_method='vector',
-                                      logfile=None,
-                                      mask=[True] * len(saddle))
+
+            d_control = DimerControl(
+                initial_eigenmode_method="displacement",
+                displacement_method="vector",
+                logfile=None,
+                mask=[True] * len(saddle),
+            )
             d_atoms = MinModeAtoms(saddle, d_control)
 
             # Initial mode displacement: along the NEB tangent at the saddle image
             # (the direction the saddle is "unstable" along — moves between adjacent
             # NEB images give the negative-mode direction).
-            tangent = images[sad_idx + 1].get_positions() - images[sad_idx - 1].get_positions() \
-                      if sad_idx + 1 < len(images) and sad_idx - 1 >= 0 \
-                      else np.zeros_like(saddle.get_positions())
+            tangent = (
+                images[sad_idx + 1].get_positions() - images[sad_idx - 1].get_positions()
+                if sad_idx + 1 < len(images) and sad_idx - 1 >= 0
+                else np.zeros_like(saddle.get_positions())
+            )
             tangent = tangent.flatten()
             if np.linalg.norm(tangent) > 0:
                 tangent /= np.linalg.norm(tangent)
@@ -295,7 +306,7 @@ def find_saddle_via_neb(
             saddle.set_positions(d_atoms.get_positions())
             saddle.calc = fresh_calc("sad_dimer_final")
             final_fmax = float(np.max(np.linalg.norm(saddle.get_forces(), axis=1)))
-            saddle_converged = (final_fmax < dimer_fmax * 1.5)
+            saddle_converged = final_fmax < dimer_fmax * 1.5
         except ImportError:
             warnings.warn("ASE Dimer not available; skipping refinement", RuntimeWarning)
         except Exception as exc:
@@ -310,7 +321,9 @@ def find_saddle_via_neb(
 
 
 # Legacy wrapper for backward compatibility
-def find_1nn_hop_saddle(slab, potential_path, workdir, n_images=7, fmax=0.05):
+def find_1nn_hop_saddle(
+    slab: Atoms, potential_path: str, workdir: Path, n_images: int = 7, fmax: float = 0.05
+) -> tuple[Atoms, Atoms, Atoms, int, list[float]]:
     """Surface 1NN hop; returns (initial, saddle, final, mover, energies)."""
     a = 3.524
     nn_dist = a / np.sqrt(2)
@@ -324,15 +337,23 @@ def find_1nn_hop_saddle(slab, potential_path, workdir, n_images=7, fmax=0.05):
     if len(nn1_idx) == 0:
         raise RuntimeError("Couldn't find a 1NN-of-vacancy surface atom")
     mover_seed = pos[int(nn1_idx[0])]
-    target_disp = np.array([cx, cy, top_z]) - mover_seed   # mover hops to the vacancy site
+    target_disp = np.array([cx, cy, top_z]) - mover_seed  # mover hops to the vacancy site
     initial, saddle, final, mover, energies, _, _ = find_saddle_via_neb(
-        slab, mover_seed, target_disp, potential_path, workdir,
-        n_images=n_images, fmax=fmax, refine_with_dimer=False,
+        slab,
+        mover_seed,
+        target_disp,
+        potential_path,
+        workdir,
+        n_images=n_images,
+        fmax=fmax,
+        refine_with_dimer=False,
     )
     return initial, saddle, final, mover, energies
 
 
-def build_slab_with_vacancy(size=(4, 4, 5), vacuum=10.0, a=3.524):
+def build_slab_with_vacancy(
+    size: tuple[int, int, int] = (4, 4, 5), vacuum: float = 10.0, a: float = 3.524
+) -> Atoms:
     """Legacy: build slab with surface vacancy. Use build_slab_for_motif()
     in new code."""
     slab, _ = build_slab_for_motif("surface_1NN_inplane", size=size, vacuum=vacuum, a=a)
@@ -343,10 +364,11 @@ def build_slab_with_vacancy(size=(4, 4, 5), vacuum=10.0, a=3.524):
 # Hessian + ν₀ + κ for one motif
 # ===========================================================================
 
+
 def compute_canonical_corrections(
-    slab,
-    initial,
-    saddle,
+    slab: Atoms,
+    initial: Atoms,
+    saddle: Atoms,
     mover_global: int,
     potential_path: str,
     T_K: float,
@@ -355,7 +377,7 @@ def compute_canonical_corrections(
     delta_q0: float = 0.05,
     dx: float = 0.01,
     free_min_z: float | None = None,
-) -> dict:
+) -> dict[str, float]:
     """Given a relaxed initial + saddle slab, compute ν₀ and κ.
 
     Parameters
@@ -388,22 +410,34 @@ def compute_canonical_corrections(
         excluded = sad_z[free] > free_min_z
         n_before = len(free)
         free = free[~excluded]
-        print(f"[canonical] free_min_z={free_min_z:.2f}: removed {n_before - len(free)} "
-              f"atoms above z; {len(free)} free atoms remaining")
+        print(
+            f"[canonical] free_min_z={free_min_z:.2f}: removed {n_before - len(free)} "
+            f"atoms above z; {len(free)} free atoms remaining"
+        )
 
     cell = saddle.cell.diagonal()
     types = saddle.get_chemical_symbols()
 
     H_init = compute_mass_weighted_hessian(
-        initial.get_positions(), types, cell, free, potential_path,
-        dx=dx, workdir=workdir / "H_init",
+        initial.get_positions(),
+        types,
+        cell,
+        free,
+        potential_path,
+        dx=dx,
+        workdir=workdir / "H_init",
     )
 
     # Pre-flight: diagnose the saddle Hessian's eigenvalue spectrum so we
     # can debug "0 negative eigenvalues" failures without re-computing.
     H_sad_test = compute_mass_weighted_hessian(
-        saddle.get_positions(), types, cell, free, potential_path,
-        dx=dx, workdir=workdir / "H_sad_diag",
+        saddle.get_positions(),
+        types,
+        cell,
+        free,
+        potential_path,
+        dx=dx,
+        workdir=workdir / "H_sad_diag",
     )
     sad_eigs = np.linalg.eigvalsh(H_sad_test)
     n_neg = int((sad_eigs < -1e-6).sum())
@@ -416,12 +450,20 @@ def compute_canonical_corrections(
     print(f"  largest 5  = {sorted_eigs[-5:]}")
     if n_neg != 1:
         print(f"  ⚠ EXPECTED 1 imaginary mode at saddle, got {n_neg}.")
-        print("  This suggests either Dimer over-relaxed (saddle → minimum) "
-              "or a near-zero imaginary mode is being projected as a zero mode.")
+        print(
+            "  This suggests either Dimer over-relaxed (saddle → minimum) "
+            "or a near-zero imaginary mode is being projected as a zero mode."
+        )
 
     H_sad, H_plus, H_minus, omega0_eV, R, neg_idx = compute_three_hessians(
-        saddle.get_positions(), types, cell, free, potential_path,
-        delta_q0=delta_q0, dx=dx, workdir_root=workdir / "H_sad",
+        saddle.get_positions(),
+        types,
+        cell,
+        free,
+        potential_path,
+        delta_q0=delta_q0,
+        dx=dx,
+        workdir_root=workdir / "H_sad",
     )
 
     nu0_Hz = vineyard_prefactor(H_init, H_sad, n_zero_modes=3)
@@ -450,7 +492,9 @@ def compute_canonical_corrections(
     Lambda_trimmed = Lambda[np.ix_(keep, keep)]
 
     _, omegas_eV, _, _ = normal_modes_from_hessian(
-        H_sad, n_zero_modes=3, expect_saddle=True,
+        H_sad,
+        n_zero_modes=3,
+        expect_saddle=True,
     )
 
     kappa_RPA, diag = kappa_rpa(omega0_eV, omegas_eV, Lambda_trimmed, T_K)
@@ -475,13 +519,13 @@ def compute_canonical_corrections(
 # ===========================================================================
 
 _MOTIF_DISPLACEMENTS = {
-    "surface_1NN_inplane":    "1nn_inplane_neg_x",
+    "surface_1NN_inplane": "1nn_inplane_neg_x",
     "subsurface_1NN_inplane": "1nn_inplane_neg_x",
-    "surface_2NN_diagonal":   "2nn_inplane_face_diag",
+    "surface_2NN_diagonal": "2nn_inplane_face_diag",
 }
 
 
-def _displacement_for_motif(motif: str, a: float = 3.524) -> np.ndarray:
+def _displacement_for_motif(motif: str, a: float = 3.524) -> NDArray[np.float64]:
     """Target displacement vector (in Å) for the mover atom under each motif.
     The convention: the mover hops INTO the vacancy site; we precomputed
     the seed position s.t. the vacancy is at seed - displacement.
@@ -505,7 +549,7 @@ def run_motif(
     refine_with_dimer: bool = True,
     n_images: int = 7,
     auto_freeze_above_mover: bool = True,
-) -> dict:
+) -> ResultRow:
     """End-to-end: build slab → NEB+Dimer saddle → Hessians → ν₀, κ.
 
     Parameters
@@ -526,8 +570,13 @@ def run_motif(
 
     print("[canonical] running NEB + (optionally) Dimer refinement...")
     initial, saddle, final, mover, energies, sad_conv, fmax_at_sad = find_saddle_via_neb(
-        slab, mover_seed_pos, target_disp, potential, workdir / "neb",
-        n_images=n_images, refine_with_dimer=refine_with_dimer,
+        slab,
+        mover_seed_pos,
+        target_disp,
+        potential,
+        workdir / "neb",
+        n_images=n_images,
+        refine_with_dimer=refine_with_dimer,
     )
     Ea = max(energies) - energies[0]
     print(f"[canonical] NEB Ea = {Ea:.3f} eV")
@@ -541,17 +590,27 @@ def run_motif(
         # Cut at half-layer-spacing above the mover (a/4 ≈ 0.88 Å for Ni)
         # so the next-up layer is excluded.
         free_min_z = float(mover_z + 0.88)
-        print(f"[canonical] auto-freeze: mover_z = {mover_z:.2f}, "
-              f"free_min_z = {free_min_z:.2f} (frees only atoms below)")
+        print(
+            f"[canonical] auto-freeze: mover_z = {mover_z:.2f}, "
+            f"free_min_z = {free_min_z:.2f} (frees only atoms below)"
+        )
 
     print("[canonical] computing Hessians + ν₀ + κ...")
     res = compute_canonical_corrections(
-        slab, initial, saddle, mover, potential, T_K, workdir / "hess",
-        free_radius=free_radius, delta_q0=delta_q0, dx=dx,
+        slab,
+        initial,
+        saddle,
+        mover,
+        potential,
+        T_K,
+        workdir / "hess",
+        free_radius=free_radius,
+        delta_q0=delta_q0,
+        dx=dx,
         free_min_z=free_min_z,
     )
 
-    rec = {
+    rec: ResultRow = {
         "motif": motif,
         "T_K": T_K,
         "Ea_eV": float(Ea),
@@ -568,7 +627,7 @@ def run_motif(
     if np.isfinite(res["kappa_RPA"]):
         rec["rate_correction_factor"] = res["nu0_Hz"] * res["kappa_RPA"] / 1.0e13
     else:
-        rec["rate_correction_factor"] = res["nu0_Hz"] / 1.0e13   # bare Vineyard
+        rec["rate_correction_factor"] = res["nu0_Hz"] / 1.0e13  # bare Vineyard
         rec["notes"] = "kappa_RPA breakdown; rate_correction_factor uses ν₀ only"
 
     return rec
@@ -577,6 +636,7 @@ def run_motif(
 # ===========================================================================
 # All-family ν₀ driver
 # ===========================================================================
+
 
 def fit_barrier_family_ids() -> list[str]:
     """family_id of every ``fit_barrier=True`` family in ``families.py``.
@@ -597,14 +657,14 @@ def fit_barrier_family_ids() -> list[str]:
     return [f.family_id for f in FAMILY_REGISTRY if f.fit_barrier]
 
 
-def _skipped_record(family_id: str, T_K: float, reason: str) -> dict:
+def _skipped_record(family_id: str, T_K: float, reason: str) -> ResultRow:
     """A `_RESULT_SCHEMA`-shaped row for a family with no canonical geometry.
 
     ν₀ is left blank (→ NaN in the CSV → k₀ fallback downstream). We still
     emit a row so the prefactor table documents the gap rather than silently
     omitting the family.
     """
-    rec = {k: "" for k in _RESULT_SCHEMA}
+    rec: ResultRow = {k: "" for k in _RESULT_SCHEMA}
     rec["motif"] = family_id
     rec["T_K"] = T_K
     rec["k0_assumed_Hz"] = 1.0e13
@@ -626,7 +686,7 @@ def run_all_families(
     refine_with_dimer: bool = False,
     n_images: int = 7,
     out_json_dir: Path | None = None,
-) -> list[dict]:
+) -> list[ResultRow]:
     """Compute Vineyard ν₀ for every ``fit_barrier=True`` family and update CSV.
 
     Iterates the families from ``families.py`` (filtered by ``families`` /
@@ -653,24 +713,35 @@ def run_all_families(
     if out_json_dir is not None:
         out_json_dir.mkdir(parents=True, exist_ok=True)
 
-    records: list[dict] = []
+    records: list[ResultRow] = []
     for fam in requested:
         if fam not in _MOTIF_DISPLACEMENTS:
-            print(f"[all-families] {fam}: no canonical slab geometry — "
-                  f"recording skipped row (will fall back to k₀)")
-            records.append(_skipped_record(
-                fam, T_K,
-                "no canonical slab geometry in canonical_kappa; "
-                "ν₀ unavailable, falls back to k0",
-            ))
+            print(
+                f"[all-families] {fam}: no canonical slab geometry — "
+                f"recording skipped row (will fall back to k₀)"
+            )
+            records.append(
+                _skipped_record(
+                    fam,
+                    T_K,
+                    "no canonical slab geometry in canonical_kappa; "
+                    "ν₀ unavailable, falls back to k0",
+                )
+            )
             continue
 
         print(f"\n[all-families] === {fam} ===")
         try:
             rec = run_motif(
-                fam, potential, T_K, workdir / fam,
-                free_radius=free_radius, delta_q0=delta_q0, dx=dx,
-                refine_with_dimer=refine_with_dimer, n_images=n_images,
+                fam,
+                potential,
+                T_K,
+                workdir / fam,
+                free_radius=free_radius,
+                delta_q0=delta_q0,
+                dx=dx,
+                refine_with_dimer=refine_with_dimer,
+                n_images=n_images,
             )
         except Exception as exc:  # noqa: BLE001 — record the failure, keep going
             print(f"[all-families] {fam} FAILED: {exc}")
@@ -685,12 +756,11 @@ def run_all_families(
             print(f"[all-families] saved {json_path}")
 
     _upsert_csv(records, out_csv)
-    print(f"\n[all-families] updated {out_csv} "
-          f"({len(records)} families processed this run)")
+    print(f"\n[all-families] updated {out_csv} ({len(records)} families processed this run)")
     return records
 
 
-def _upsert_csv(records: list[dict], csv_path: Path) -> None:
+def _upsert_csv(records: list[ResultRow], csv_path: Path) -> None:
     """Append-or-replace rows keyed by (motif, T_K) into ``family_prefactors.csv``.
 
     Existing rows for motifs/T not in this run are preserved; rows for the
@@ -712,9 +782,7 @@ def _upsert_csv(records: list[dict], csv_path: Path) -> None:
                 old_df[col] = ""
         old_df = old_df[list(_RESULT_SCHEMA)]
         new_keys = {(str(r["motif"]), str(r["T_K"])) for _, r in new_df.iterrows()}
-        keep_mask = ~old_df.apply(
-            lambda r: (str(r["motif"]), str(r["T_K"])) in new_keys, axis=1
-        )
+        keep_mask = ~old_df.apply(lambda r: (str(r["motif"]), str(r["T_K"])) in new_keys, axis=1)
         combined = pd.concat([old_df[keep_mask], new_df], ignore_index=True)
     else:
         combined = new_df
@@ -732,7 +800,7 @@ _ALL_MOTIFS = (
 )
 
 
-def _print_result_table(rec: dict) -> None:
+def _print_result_table(rec: ResultRow) -> None:
     print()
     print("=" * 60)
     print(f"  CANONICAL κ + ν₀ RESULT — {rec['motif']}")
@@ -746,7 +814,7 @@ def _print_result_table(rec: dict) -> None:
     print("=" * 60)
 
 
-def _append_to_csv(rec: dict, csv_path: Path) -> None:
+def _append_to_csv(rec: ResultRow, csv_path: Path) -> None:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     write_header = not csv_path.exists()
     with open(csv_path, "a", newline="") as f:
@@ -756,51 +824,86 @@ def _append_to_csv(rec: dict, csv_path: Path) -> None:
         w.writerow({k: rec.get(k, "") for k in _RESULT_SCHEMA})
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--motif", default="surface_1NN_inplane",
-                   choices=_ALL_MOTIFS + ("all",),
-                   help="canonical motif to compute (or 'all' for the full sweep). "
-                        "Ignored when --all-families is set.")
-    p.add_argument("--all-families", action="store_true", default=False,
-                   help="iterate EVERY fit_barrier=True family in families.py "
-                        "(not just the 3 canonical motifs), computing ν₀ via the "
-                        "existing Vineyard chain for families with a canonical "
-                        "geometry and recording skipped rows for the rest. "
-                        "Requires --out-csv (the family_prefactors.csv to update).")
-    p.add_argument("--limit", type=int, default=None,
-                   help="with --all-families: only process the first N families")
-    p.add_argument("--families", type=str, default=None,
-                   help="with --all-families: comma-separated family_id list to "
-                        "restrict the run (e.g. surface_1NN_inplane,surface_2NN_diagonal)")
+def main() -> None:
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--motif",
+        default="surface_1NN_inplane",
+        choices=_ALL_MOTIFS + ("all",),
+        help="canonical motif to compute (or 'all' for the full sweep). "
+        "Ignored when --all-families is set.",
+    )
+    p.add_argument(
+        "--all-families",
+        action="store_true",
+        default=False,
+        help="iterate EVERY fit_barrier=True family in families.py "
+        "(not just the 3 canonical motifs), computing ν₀ via the "
+        "existing Vineyard chain for families with a canonical "
+        "geometry and recording skipped rows for the rest. "
+        "Requires --out-csv (the family_prefactors.csv to update).",
+    )
+    p.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="with --all-families: only process the first N families",
+    )
+    p.add_argument(
+        "--families",
+        type=str,
+        default=None,
+        help="with --all-families: comma-separated family_id list to "
+        "restrict the run (e.g. surface_1NN_inplane,surface_2NN_diagonal)",
+    )
     p.add_argument("--potential", default=POT_PATH_DEFAULT)
-    p.add_argument("--T", type=float, default=500.0,
-                   help="temperature for κ_RPA evaluation (K)")
-    p.add_argument("--free-radius", type=float, default=6.0,
-                   help="radius (Å) of the Hessian free-atom region around the mover")
-    p.add_argument("--delta-q0", type=float, default=0.05,
-                   help="FD step along negative mode (√amu·Å)")
-    p.add_argument("--dx", type=float, default=0.01,
-                   help="FD step for force-constant matrix (Å)")
-    p.add_argument("--refine-saddle", action="store_true", default=False,
-                   help="run Dimer refinement after NEB (default: False; the "
-                        "NEB-best-image is usually already converged for cheap "
-                        "EAM Hessians, and Dimer's tangent-seeded initial mode "
-                        "can push the configuration AWAY from the saddle into "
-                        "a minimum or wrong stationary point)")
+    p.add_argument("--T", type=float, default=500.0, help="temperature for κ_RPA evaluation (K)")
+    p.add_argument(
+        "--free-radius",
+        type=float,
+        default=6.0,
+        help="radius (Å) of the Hessian free-atom region around the mover",
+    )
+    p.add_argument(
+        "--delta-q0", type=float, default=0.05, help="FD step along negative mode (√amu·Å)"
+    )
+    p.add_argument("--dx", type=float, default=0.01, help="FD step for force-constant matrix (Å)")
+    p.add_argument(
+        "--refine-saddle",
+        action="store_true",
+        default=False,
+        help="run Dimer refinement after NEB (default: False; the "
+        "NEB-best-image is usually already converged for cheap "
+        "EAM Hessians, and Dimer's tangent-seeded initial mode "
+        "can push the configuration AWAY from the saddle into "
+        "a minimum or wrong stationary point)",
+    )
     p.add_argument("--no-refine-saddle", dest="refine_saddle", action="store_false")
-    p.add_argument("--n-images", type=int, default=7,
-                   help="number of NEB images")
-    p.add_argument("--out", required=False, default=None, type=Path,
-                   help="output JSON for a single motif (or directory if --motif all). "
-                        "Required unless --all-families is set.")
-    p.add_argument("--out-csv", type=Path, default=None,
-                   help="CSV — appended one row per motif (for ratebuilder). "
-                        "Required when --all-families is set "
-                        "(this IS the family_prefactors.csv to update).")
-    p.add_argument("--workdir", type=Path, default=None,
-                   help="scratch dir; if omitted, a fresh tmpdir is created")
+    p.add_argument("--n-images", type=int, default=7, help="number of NEB images")
+    p.add_argument(
+        "--out",
+        required=False,
+        default=None,
+        type=Path,
+        help="output JSON for a single motif (or directory if --motif all). "
+        "Required unless --all-families is set.",
+    )
+    p.add_argument(
+        "--out-csv",
+        type=Path,
+        default=None,
+        help="CSV — appended one row per motif (for ratebuilder). "
+        "Required when --all-families is set "
+        "(this IS the family_prefactors.csv to update).",
+    )
+    p.add_argument(
+        "--workdir",
+        type=Path,
+        default=None,
+        help="scratch dir; if omitted, a fresh tmpdir is created",
+    )
     args = p.parse_args()
 
     workdir_root = args.workdir or Path(tempfile.mkdtemp(prefix="canonical_kappa_"))
@@ -809,18 +912,25 @@ def main():
     # ── all-families driver ──────────────────────────────────────────────
     if args.all_families:
         if args.out_csv is None:
-            p.error("--all-families requires --out-csv (the family_prefactors.csv "
-                    "to append/update)")
+            p.error(
+                "--all-families requires --out-csv (the family_prefactors.csv to append/update)"
+            )
         family_list = (
-            [s.strip() for s in args.families.split(",") if s.strip()]
-            if args.families else None
+            [s.strip() for s in args.families.split(",") if s.strip()] if args.families else None
         )
         run_all_families(
-            args.potential, args.T, workdir_root, args.out_csv,
-            families=family_list, limit=args.limit,
-            free_radius=args.free_radius, delta_q0=args.delta_q0, dx=args.dx,
-            refine_with_dimer=args.refine_saddle, n_images=args.n_images,
-            out_json_dir=args.out,   # optional: per-family JSON if --out is a dir
+            args.potential,
+            args.T,
+            workdir_root,
+            args.out_csv,
+            families=family_list,
+            limit=args.limit,
+            free_radius=args.free_radius,
+            delta_q0=args.delta_q0,
+            dx=args.dx,
+            refine_with_dimer=args.refine_saddle,
+            n_images=args.n_images,
+            out_json_dir=args.out,  # optional: per-family JSON if --out is a dir
         )
         return
 
@@ -834,9 +944,15 @@ def main():
 
     for mot in motifs:
         rec = run_motif(
-            mot, args.potential, args.T, workdir_root / mot,
-            free_radius=args.free_radius, delta_q0=args.delta_q0, dx=args.dx,
-            refine_with_dimer=args.refine_saddle, n_images=args.n_images,
+            mot,
+            args.potential,
+            args.T,
+            workdir_root / mot,
+            free_radius=args.free_radius,
+            delta_q0=args.delta_q0,
+            dx=args.dx,
+            refine_with_dimer=args.refine_saddle,
+            n_images=args.n_images,
         )
         _print_result_table(rec)
 

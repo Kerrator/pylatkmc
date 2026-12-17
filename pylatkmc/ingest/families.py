@@ -21,6 +21,7 @@ To iterate on the registry:
 
 See the curated family catalogue design notes for the full rationale.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -29,29 +30,30 @@ from dataclasses import dataclass
 import pandas as pd
 
 Predicate = Callable[[pd.Series], bool]
-BucketFn  = Callable[[pd.Series], str]
+BucketFn = Callable[[pd.Series], str]
 
 
 @dataclass(frozen=True)
 class FCCFamily:
-    family_id: str                          # stable machine-readable id
-    family_name: str                        # human label for plots/tables
-    movement_template: str                  # short description (<110>_inplane 1NN, etc.)
+    family_id: str  # stable machine-readable id
+    family_name: str  # human label for plots/tables
+    movement_template: str  # short description (<110>_inplane 1NN, etc.)
     seed_rule: Predicate
     environment_rule: BucketFn
-    priority: int                           # lower = checked first
-    fit_barrier: bool                       # False for multisite/unresolved
-    review_notes: str                       # rationale + known coverage gaps
+    priority: int  # lower = checked first
+    fit_barrier: bool  # False for multisite/unresolved
+    review_notes: str  # rationale + known coverage gaps
 
 
 # ── Seed predicate helpers ──────────────────────────────────────────────────
 
-def _s(col: str, eq) -> Predicate:
+
+def _s(col: str, eq: object) -> Predicate:
     """eq: single value or iterable of allowed values."""
     if isinstance(eq, (list, tuple, set, frozenset)):
         allowed = frozenset(eq)
-        return lambda r, c=col, a=allowed: r.get(c) in a
-    return lambda r, c=col, v=eq: r.get(c) == v
+        return lambda r: r.get(col) in allowed
+    return lambda r: r.get(col) == eq
 
 
 def _all(*preds: Predicate) -> Predicate:
@@ -61,7 +63,7 @@ def _all(*preds: Predicate) -> Predicate:
 def _dz_up(r: pd.Series) -> bool:
     """True iff move_dz_signed is present, numeric, and strictly positive."""
     try:
-        return float(r.get("move_dz_signed")) > 0
+        return float(r.get("move_dz_signed", "")) > 0
     except (TypeError, ValueError):
         return False
 
@@ -74,9 +76,10 @@ def _not_dz_up(r: pd.Series) -> bool:
 
 # ── Environment-rule helpers ────────────────────────────────────────────────
 
+
 def _bucket_by_n_vac_nn1(r: pd.Series) -> str:
     try:
-        n = int(r.get("n_vac_nn1_initial"))
+        n = int(r.get("n_vac_nn1_initial", ""))
     except (TypeError, ValueError):
         return "nv1=?"
     return f"nv1={n}"
@@ -85,7 +88,7 @@ def _bucket_by_n_vac_nn1(r: pd.Series) -> str:
 def _bucket_by_n_vac_1nn_and_2nn(r: pd.Series) -> str:
     """Richer env for bulk-like hops — both 1NN and 2NN vacancy counts."""
     try:
-        n1 = int(r.get("n_vac_nn1_initial"))
+        n1 = int(r.get("n_vac_nn1_initial", ""))
     except (TypeError, ValueError):
         n1 = -1
     # 2NN count isn't a Stage-1f descriptor today; fall back to -1 when missing.
@@ -101,11 +104,11 @@ def _bucket_by_layer_initial(r: pd.Series) -> str:
     """For interlayer hops: the starting layer governs barrier more than
     whether surface_layer_final is top."""
     try:
-        n = int(r.get("n_vac_nn1_initial"))
+        n = int(r.get("n_vac_nn1_initial", ""))
     except (TypeError, ValueError):
         n = -1
     try:
-        li = int(r.get("surface_layer_initial"))
+        li = int(r.get("surface_layer_initial", ""))
     except (TypeError, ValueError):
         li = -1
     return f"li={li}_nv1={n}"
@@ -113,7 +116,7 @@ def _bucket_by_layer_initial(r: pd.Series) -> str:
 
 def _bucket_by_n_moved(r: pd.Series) -> str:
     try:
-        n = int(r.get("n_moved"))
+        n = int(r.get("n_moved", ""))
     except (TypeError, ValueError):
         return "n_moved=?"
     # Collapse the long tail — most concerted events have n_moved in {2, 3, 4, 5+}.
@@ -142,10 +145,10 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=True,
         review_notes="Dominant mechanism in surface-originated training data. "
-                     "39k events in current catalogue. Two-axis (nv1, nv2) "
-                     "bucketing separates isolated vacancies (nv2=0) from "
-                     "clustered (nv2>=1) — fixes the pylatkmc MSD overshoot "
-                     "documented in docs/pylatkmc_msd_diagnosis.md.",
+        "39k events in current catalogue. Two-axis (nv1, nv2) "
+        "bucketing separates isolated vacancies (nv2=0) from "
+        "clustered (nv2>=1) — fixes the pylatkmc MSD overshoot "
+        "documented in docs/pylatkmc_msd_diagnosis.md.",
     ),
     FCCFamily(
         family_id="subsurface_1NN_inplane",
@@ -160,8 +163,8 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=True,
         review_notes="Produced by Stage 1g z-layer reclassification of "
-                     "subsurface-initiated 1NN hops. Two-axis (nv1, nv2) "
-                     "bucketing for isolated/clustered separation.",
+        "subsurface-initiated 1NN hops. Two-axis (nv1, nv2) "
+        "bucketing for isolated/clustered separation.",
     ),
     FCCFamily(
         family_id="bulk_1NN_inplane",
@@ -176,8 +179,8 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=True,
         review_notes="Zero events in current training data — vacancies never "
-                     "reach bulk-like layers via 1NN hops in surface-originated "
-                     "pyKMC runs. Placeholder for future bulk-start training.",
+        "reach bulk-like layers via 1NN hops in surface-originated "
+        "pyKMC runs. Placeholder for future bulk-start training.",
     ),
     FCCFamily(
         family_id="surface_2NN_diagonal",
@@ -219,8 +222,7 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         environment_rule=_bucket_by_layer_initial,
         priority=0,
         fit_barrier=True,
-        review_notes="move_type interlayer_hop_up/down where surface_layer_initial=0. "
-                     "424 events.",
+        review_notes="move_type interlayer_hop_up/down where surface_layer_initial=0. 424 events.",
     ),
     FCCFamily(
         family_id="subsurface_interlayer_hop",
@@ -248,7 +250,7 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=True,
         review_notes="Stage 1a exchange_up events; includes both surface and "
-                     "subsurface-initiated variants.",
+        "subsurface-initiated variants.",
     ),
     FCCFamily(
         family_id="surface_subsurface_exchange_down",
@@ -267,7 +269,7 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         family_id="adatom_attachment",
         family_name="Adatom attachment",
         movement_template="single-atom, adatom drops into a surface vacancy, "
-                          "Δz ≈ −1.5 Å, coord 4→7",
+        "Δz ≈ −1.5 Å, coord 4→7",
         seed_rule=_all(
             _s("motif_family_3d", "surface_subsurface_exchange"),
             _s("move_type_pre_zlayer", "exchange_lateral"),
@@ -277,25 +279,25 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=True,
         review_notes="Renamed from surface_subsurface_exchange_lateral "
-                     "(P2+P3 NiFe audit, 2026-08-14): all 9,390 curated rows "
-                     "are single-atom adatom re-insertions — n_moved==1, "
-                     "disp_top2 ≤ 0.14 Å, coord_mover 4→7, move_dz_signed in "
-                     "[−1.55, −1.44] Å — NOT 2-atom concerted exchanges. The "
-                     "Stage 1a label 'exchange_lateral' is a geometric "
-                     "misnomer (layer change + ≥3.5 Å traverse). "
-                     "mover_depth_initial==0.0 ('surface') is an artifact of "
-                     "building the z-layer basis on adatom-containing "
-                     "configs: the mover starts ABOVE the surface layer. "
-                     "Reverse leg: adatom_detachment (see below). NOT "
-                     "runtime-translated: the v0.3 lattice has no "
-                     "above-surface adatom sites (see translator "
-                     "_ADATOM_GATED_FAMILIES).",
+        "(P2+P3 NiFe audit, 2026-08-14): all 9,390 curated rows "
+        "are single-atom adatom re-insertions — n_moved==1, "
+        "disp_top2 ≤ 0.14 Å, coord_mover 4→7, move_dz_signed in "
+        "[−1.55, −1.44] Å — NOT 2-atom concerted exchanges. The "
+        "Stage 1a label 'exchange_lateral' is a geometric "
+        "misnomer (layer change + ≥3.5 Å traverse). "
+        "mover_depth_initial==0.0 ('surface') is an artifact of "
+        "building the z-layer basis on adatom-containing "
+        "configs: the mover starts ABOVE the surface layer. "
+        "Reverse leg: adatom_detachment (see below). NOT "
+        "runtime-translated: the v0.3 lattice has no "
+        "above-surface adatom sites (see translator "
+        "_ADATOM_GATED_FAMILIES).",
     ),
     FCCFamily(
         family_id="adatom_detachment",
         family_name="Adatom detachment",
         movement_template="single-atom, surface atom pops up to an adatom "
-                          "site leaving a vacancy, Δz ≈ +1.5 Å",
+        "site leaving a vacancy, Δz ≈ +1.5 Å",
         seed_rule=_all(
             _s("motif_family_3d", "surface_subsurface_exchange"),
             _s("move_type_pre_zlayer", "exchange_lateral"),
@@ -305,18 +307,18 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=True,
         review_notes="Reverse leg of adatom_attachment. Present in the raw "
-                     "100Ni reference tables (follow idx_backward from "
-                     "adatom_attachment rows; Ea 1.68–2.78 eV, d 4.1–4.3 Å) "
-                     "but 0 curated rows today: BARRIER_CUTOFF = 1.2 eV "
-                     "(classify_lattice_events_parts/01_imports.py in "
-                     "PyKMC_Analysis) excludes them upstream of family "
-                     "assignment. Registered so the missing leg is an "
-                     "explicit modeling decision, not a silent cap artifact: "
-                     "detachment is ≥6 orders of magnitude slower than "
-                     "attachment at ≤1200 K, so its absence is defensible "
-                     "for surface-diffusion studies, but it is load-bearing "
-                     "for dissolution/roughening — populate via a per-family "
-                     "cap exemption when needed.",
+        "100Ni reference tables (follow idx_backward from "
+        "adatom_attachment rows; Ea 1.68–2.78 eV, d 4.1–4.3 Å) "
+        "but 0 curated rows today: BARRIER_CUTOFF = 1.2 eV "
+        "(classify_lattice_events_parts/01_imports.py in "
+        "PyKMC_Analysis) excludes them upstream of family "
+        "assignment. Registered so the missing leg is an "
+        "explicit modeling decision, not a silent cap artifact: "
+        "detachment is ≥6 orders of magnitude slower than "
+        "attachment at ≤1200 K, so its absence is defensible "
+        "for surface-diffusion studies, but it is load-bearing "
+        "for dissolution/roughening — populate via a per-family "
+        "cap exemption when needed.",
     ),
     FCCFamily(
         family_id="subsurface_migration_axial",
@@ -330,7 +332,7 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=True,
         review_notes="Rare (6 catalogue events with <001>_exchange direction). "
-                     "Populated mostly when bulk-start training runs.",
+        "Populated mostly when bulk-start training runs.",
     ),
     FCCFamily(
         family_id="subsurface_migration_interlayer",
@@ -354,7 +356,7 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=False,
         review_notes="Visible in the export but excluded from barrier fitting "
-                     "until a single-mover attribution is available.",
+        "until a single-mover attribution is available.",
     ),
     FCCFamily(
         family_id="unresolved_multisite",
@@ -365,16 +367,18 @@ FAMILY_REGISTRY: list[FCCFamily] = [
         priority=0,
         fit_barrier=False,
         review_notes="Catch-all; barrier fitting skipped. Drives registry "
-                     "iteration via unresolved_signatures in the report.",
+        "iteration via unresolved_signatures in the report.",
     ),
 ]
 
 
 # ── Validator ───────────────────────────────────────────────────────────────
 
-def validate_registry(df: pd.DataFrame,
-                      registry: Iterable[FCCFamily] | None = None,
-                      ) -> dict:
+
+def validate_registry(
+    df: pd.DataFrame,
+    registry: Iterable[FCCFamily] | None = None,
+) -> dict[str, object]:
     """Run every family's seed_rule against every row in df at priority 0.
 
     Returns a summary dict and raises on overlapping predicates at the same
@@ -430,11 +434,12 @@ def canonical_family_id(family_id: str) -> str:
     return LEGACY_FAMILY_ALIASES.get(family_id, family_id)
 
 
-def family_by_id(family_id: str,
-                 registry: Iterable[FCCFamily] | None = None,
-                 ) -> FCCFamily | None:
+def family_by_id(
+    family_id: str,
+    registry: Iterable[FCCFamily] | None = None,
+) -> FCCFamily | None:
     family_id = canonical_family_id(family_id)
-    for f in (registry if registry is not None else FAMILY_REGISTRY):
+    for f in registry if registry is not None else FAMILY_REGISTRY:
         if f.family_id == family_id:
             return f
     return None

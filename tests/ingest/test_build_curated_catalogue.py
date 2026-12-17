@@ -18,11 +18,22 @@ def _mini_events() -> pd.DataFrame:
     classifier physics (covered by test_families.py).
     """
     base = dict(
-        composition="100Ni", nvac=1, temp=500.0, sim_label="s", sim_path="/x",
-        move_type="1NN_hop", move_type_pre_zlayer="1NN_hop",
-        motif_family_3d="surface_1nn_translation", direction_family_3d="<110>_inplane",
-        site_class_3d="surface", surface_layer_initial=0, n_moved=1,
-        n_vac_nn1_initial=0, n_vac_nn2_initial=0, energy_barrier=0.6, k=1.0,
+        composition="100Ni",
+        nvac=1,
+        temp=500.0,
+        sim_label="s",
+        sim_path="/x",
+        move_type="1NN_hop",
+        move_type_pre_zlayer="1NN_hop",
+        motif_family_3d="surface_1nn_translation",
+        direction_family_3d="<110>_inplane",
+        site_class_3d="surface",
+        surface_layer_initial=0,
+        n_moved=1,
+        n_vac_nn1_initial=0,
+        n_vac_nn2_initial=0,
+        energy_barrier=0.6,
+        k=1.0,
     )
     return pd.DataFrame([{**base, "idx_ref": 0}, {**base, "idx_ref": 1}])
 
@@ -33,19 +44,31 @@ def test_orchestrator_runs_and_writes_both_outputs(tmp_path):
     audit = tmp_path / "no_audit.csv"  # missing file -> load_audit returns {} (all rows seed)
 
     bucket = tmp_path / "fp_bucket.csv"
-    pd.DataFrame({
-        "family_id": ["surface_1NN_inplane"], "family_bucket_id": ["nv1=0_nv2=0"],
-        "T_K": [500.0], "nu0_Hz": [1.58e13],
-    }).to_csv(bucket, index=False)
+    pd.DataFrame(
+        {
+            "family_id": ["surface_1NN_inplane"],
+            "family_bucket_id": ["nv1=0_nv2=0"],
+            "T_K": [500.0],
+            "nu0_Hz": [1.58e13],
+        }
+    ).to_csv(bucket, index=False)
     family = tmp_path / "fp.csv"
-    pd.DataFrame({"motif": ["surface_1NN_inplane"], "nu0_Hz": [1.05e13]}).to_csv(family, index=False)
+    pd.DataFrame({"motif": ["surface_1NN_inplane"], "nu0_Hz": [1.05e13]}).to_csv(
+        family, index=False
+    )
 
     out_events = tmp_path / "with_families.csv"
     out_rate = tmp_path / "rate.csv"
     report = tmp_path / "report.json"
 
     assigned, tbl = build_curated_catalogue(
-        ev, audit, out_events, out_rate, bucket, family, report,
+        ev,
+        audit,
+        out_events,
+        out_rate,
+        bucket,
+        family,
+        report,
     )
 
     # both outputs written
@@ -71,16 +94,23 @@ def _cli_args(tmp_path):
     _mini_events().to_csv(ev, index=False)
     bucket = tmp_path / "fp_bucket.csv"
     pd.DataFrame(columns=["family_id", "family_bucket_id", "T_K", "nu0_Hz"]).to_csv(
-        bucket, index=False)
+        bucket, index=False
+    )
     family = tmp_path / "fp.csv"
     pd.DataFrame(columns=["motif", "nu0_Hz"]).to_csv(family, index=False)
     return [
-        "--events", str(ev),
-        "--out-events", str(tmp_path / "with_families.csv"),
-        "--out-rate", str(tmp_path / "rate.csv"),
-        "--report", str(tmp_path / "report.json"),
-        "--prefactors-bucket", str(bucket),
-        "--prefactors", str(family),
+        "--events",
+        str(ev),
+        "--out-events",
+        str(tmp_path / "with_families.csv"),
+        "--out-rate",
+        str(tmp_path / "rate.csv"),
+        "--report",
+        str(tmp_path / "report.json"),
+        "--prefactors-bucket",
+        str(bucket),
+        "--prefactors",
+        str(family),
     ]
 
 

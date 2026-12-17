@@ -32,9 +32,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from .cadence import Cadence, count_xyz_frames, parse_sample_every
 from .htst.hessian_lammps import compute_mass_weighted_hessian, select_free_atoms
@@ -46,6 +48,9 @@ from .provenance import (
     GeometryRecord,
     RecoveryStatus,
 )
+
+if TYPE_CHECKING:
+    from ase import Atoms
 
 # 1NN spacing for FCC Ni (Å); auto-freeze drops atoms more than ~half a layer
 # above the mover to kill surface soft-mode inflation (canonical_kappa v7 fix).
@@ -111,7 +116,9 @@ def resolve_targets(
                     sim_path=str(ev["sim_path"]),
                     idx_ref=int(ev["idx_ref"]),
                     classified_row=int(rep),
-                    n_moved=int(ev["n_moved"]) if "n_moved" in ev and pd.notna(ev["n_moved"]) else None,
+                    n_moved=int(ev["n_moved"])
+                    if "n_moved" in ev and pd.notna(ev["n_moved"])
+                    else None,
                 )
             )
     return targets
@@ -129,10 +136,11 @@ def load_reference_event(sim_path: str | Path, idx_ref: int) -> pd.Series | None
     hit = table[table["idx_ref"] == idx_ref]
     if hit.empty:
         return None
-    return hit.iloc[0]
+    event: pd.Series = hit.iloc[0]
+    return event
 
 
-def find_firing_steps(sim_path: str | Path, idx_ref: int) -> np.ndarray:
+def find_firing_steps(sim_path: str | Path, idx_ref: int) -> NDArray[np.intp]:
     """Steps at which ``idx_ref`` fired, from pykmc.out (empty if never)."""
     from importlib import import_module
 
@@ -143,7 +151,7 @@ def find_firing_steps(sim_path: str | Path, idx_ref: int) -> np.ndarray:
         return np.empty(0, dtype=int)
     try:
         lme = import_module("Analysis.lattice_map_events")
-        df = lme.parse_pykmc_out(out_path)
+        df: pd.DataFrame = lme.parse_pykmc_out(out_path)
         col = "ref_event"
     except (ImportError, ModuleNotFoundError):
         df = _parse_pykmc_out_fallback(out_path)
@@ -225,12 +233,14 @@ def resolve_cadence(sim_path: str | Path) -> Cadence:
     return Cadence(sample_every=sample_every, n_frames=n_frames, max_step=max_step)
 
 
-def load_frame(sim_path: str | Path, frame_index: int):
+def load_frame(sim_path: str | Path, frame_index: int) -> Atoms:
     """Read one trajectory frame as an ASE Atoms (positions, symbols, cell)."""
     from ase.io import read
 
     traj = Path(sim_path) / "trajkmc.xyz"
-    return read(str(traj), index=frame_index)
+    frame = read(str(traj), index=frame_index)
+    assert not isinstance(frame, list)  # An integer index selects exactly one frame.
+    return frame
 
 
 # ---------------------------------------------------------------------------
@@ -243,7 +253,9 @@ class MoverSet:
     max_disp_A: float
 
 
-def detect_movers(frame_n, frame_np1, move_threshold: float = _MOVE_THRESHOLD_A) -> MoverSet | None:
+def detect_movers(
+    frame_n: Atoms, frame_np1: Atoms, move_threshold: float = _MOVE_THRESHOLD_A
+) -> MoverSet | None:
     """Identify atoms that moved between two consecutive frames (PBC-corrected).
 
     Returns the primary mover (largest displacement) and all movers above
@@ -261,21 +273,23 @@ def detect_movers(frame_n, frame_np1, move_threshold: float = _MOVE_THRESHOLD_A)
     if movers.size == 0:
         return None
     primary = int(movers[int(np.argmax(dmag[movers]))])
-    return MoverSet(primary=primary, movers=tuple(int(m) for m in movers), max_disp_A=float(dmag.max()))
+    return MoverSet(
+        primary=primary, movers=tuple(int(m) for m in movers), max_disp_A=float(dmag.max())
+    )
 
 
 # ---------------------------------------------------------------------------
 # ν₀ core — frozen-boundary partial Hessian on the relaxed cluster
 # ---------------------------------------------------------------------------
-def _cluster_cell(positions: np.ndarray, margin: float = 12.0) -> list[float]:
+def _cluster_cell(positions: NDArray[np.float64], margin: float = 12.0) -> list[float]:
     """A non-periodic bounding box (+margin) for a carved cluster."""
     span = positions.max(axis=0) - positions.min(axis=0)
     return [float(span[0] + 2 * margin), float(span[1] + 2 * margin), float(span[2] + 2 * margin)]
 
 
 def detect_cluster_movers(
-    initial_positions: np.ndarray,
-    final_positions: np.ndarray | None,
+    initial_positions: NDArray[np.float64],
+    final_positions: NDArray[np.float64] | None,
     primary_idx: int,
     threshold: float = _MOVE_THRESHOLD_A,
 ) -> list[int]:
@@ -295,11 +309,11 @@ def detect_cluster_movers(
 
 
 def _free_region(
-    positions: np.ndarray,
+    positions: NDArray[np.float64],
     mover_indices: int | list[int],
     free_radius: float,
     auto_freeze_above_mover: bool,
-) -> np.ndarray:
+) -> NDArray[np.intp]:
     """Free atoms = union of ``free_radius`` neighbourhoods of every mover, minus
     atoms more than ~half a layer ABOVE the (primary) mover for surface movers.
 
@@ -307,12 +321,14 @@ def _free_region(
     spans both movers, so freezing the second mover's neighbourhood truncates the
     mode and inflates ν₀ — the union keeps both movers' regions free.
     """
-    movers = [int(mover_indices)] if isinstance(mover_indices, int) else [int(m) for m in mover_indices]
+    movers = (
+        [int(mover_indices)] if isinstance(mover_indices, int) else [int(m) for m in mover_indices]
+    )
     free = np.unique(
         np.concatenate([select_free_atoms(positions, m, radius=free_radius) for m in movers])
     )
     if auto_freeze_above_mover:
-        zmax = positions[:, 2].max()
+        zmax = np.max(positions[:, 2])
         primary = movers[0]
         mover_z = positions[primary, 2]
         is_surface_mover = mover_z >= zmax - 0.5 * _LAYER_DZ_A
@@ -332,12 +348,12 @@ def _free_region(
 
 
 def geometry_nu0(
-    initial_positions: np.ndarray,
-    saddle_positions: np.ndarray,
+    initial_positions: NDArray[np.float64],
+    saddle_positions: NDArray[np.float64],
     types: list[str],
     move_atom_idx: int,
     potential_path: str,
-    final_positions: np.ndarray | None = None,
+    final_positions: NDArray[np.float64] | None = None,
     free_radius: float = _DEFAULT_FREE_RADIUS_A,
     dx: float = 0.01,
     auto_freeze_above_mover: bool = True,
@@ -362,10 +378,22 @@ def geometry_nu0(
     box = cell if cell is not None else _cluster_cell(initial_positions)
 
     h_init = compute_mass_weighted_hessian(
-        initial_positions, types, box, free, potential_path, dx=dx, pbc=False,
+        initial_positions,
+        types,
+        box,
+        free,
+        potential_path,
+        dx=dx,
+        pbc=False,
     )
     h_sad = compute_mass_weighted_hessian(
-        saddle_positions, types, box, free, potential_path, dx=dx, pbc=False,
+        saddle_positions,
+        types,
+        box,
+        free,
+        potential_path,
+        dx=dx,
+        pbc=False,
     )
     nu0 = vineyard_prefactor(h_init, h_sad, n_zero_modes=0)
     return float(nu0), int(len(free))
@@ -374,6 +402,13 @@ def geometry_nu0(
 # ---------------------------------------------------------------------------
 # Per-event orchestration
 # ---------------------------------------------------------------------------
+class _GeometryKey(TypedDict):
+    family_id: str
+    family_bucket_id: str
+    sim_path: str
+    idx_ref: int
+
+
 def recover_event_nu0(
     target: TargetEvent,
     potential_path: str = "auto",
@@ -386,7 +421,7 @@ def recover_event_nu0(
     ``potential_path`` may be ``"auto"`` (resolve the EAM file per-sim from
     input.in — handles pure-Ni and NiFe/NiCr alloy sims) or an explicit path.
     """
-    base = dict(
+    base = _GeometryKey(
         family_id=target.family_id,
         family_bucket_id=target.family_bucket_id,
         sim_path=target.sim_path,
@@ -394,13 +429,17 @@ def recover_event_nu0(
     )
     ev = load_reference_event(target.sim_path, target.idx_ref)
     if ev is None:
-        return GeometryRecord(**base, status=RecoveryStatus.ERROR, note="reference_table row not found")
+        return GeometryRecord(
+            **base, status=RecoveryStatus.ERROR, note="reference_table row not found"
+        )
 
     ea_cat = float(ev["energy_barrier"])
     pot = resolve_potential(target.sim_path, potential_path)
     if pot is None:
         return GeometryRecord(
-            **base, status=RecoveryStatus.ERROR, Ea_catalogue_eV=ea_cat,
+            **base,
+            status=RecoveryStatus.ERROR,
+            Ea_catalogue_eV=ea_cat,
             note="EAM potential not found (input.in pair_coeff / search dirs)",
         )
     firing_step = None
@@ -431,38 +470,65 @@ def recover_event_nu0(
     try:
         init_pos = np.asarray(ev["initial_positions"], dtype=float)
         sad_pos = np.asarray(ev["saddle_positions"], dtype=float)
-        fin_pos = np.asarray(ev["final_positions"], dtype=float) if "final_positions" in ev else None
+        fin_pos = (
+            np.asarray(ev["final_positions"], dtype=float) if "final_positions" in ev else None
+        )
         types = [str(t) for t in ev["initial_types"]]
         move_idx = int(ev["move_atom_idx"])
         nu0, n_free = geometry_nu0(
-            init_pos, sad_pos, types, move_idx, pot,
-            final_positions=fin_pos, free_radius=free_radius, dx=dx,
+            init_pos,
+            sad_pos,
+            types,
+            move_idx,
+            pot,
+            final_positions=fin_pos,
+            free_radius=free_radius,
+            dx=dx,
         )
     except ValueError as exc:
         # vineyard mode-count mismatch → not a clean first-order saddle
         return GeometryRecord(
-            **base, status=RecoveryStatus.SADDLE_NOT_FIRST_ORDER,
-            Ea_catalogue_eV=ea_cat, firing_step=firing_step, frame_index=frame_index,
+            **base,
+            status=RecoveryStatus.SADDLE_NOT_FIRST_ORDER,
+            Ea_catalogue_eV=ea_cat,
+            firing_step=firing_step,
+            frame_index=frame_index,
             note=str(exc)[:200],
         )
     except Exception as exc:  # noqa: BLE001 — record any engine/IO failure as ERROR
         return GeometryRecord(
-            **base, status=RecoveryStatus.ERROR, Ea_catalogue_eV=ea_cat,
-            firing_step=firing_step, frame_index=frame_index, note=f"{type(exc).__name__}: {exc}"[:200],
+            **base,
+            status=RecoveryStatus.ERROR,
+            Ea_catalogue_eV=ea_cat,
+            firing_step=firing_step,
+            frame_index=frame_index,
+            note=f"{type(exc).__name__}: {exc}"[:200],
         )
 
     if not (NU0_MIN_HZ <= nu0 <= NU0_MAX_HZ):
         return GeometryRecord(
-            **base, status=RecoveryStatus.NU0_OUT_OF_RANGE, nu0_Hz=nu0,
-            Ea_catalogue_eV=ea_cat, n_free=n_free, firing_step=firing_step,
-            frame_index=frame_index, min1_reminimized=reminimized,
+            **base,
+            status=RecoveryStatus.NU0_OUT_OF_RANGE,
+            nu0_Hz=nu0,
+            Ea_catalogue_eV=ea_cat,
+            n_free=n_free,
+            firing_step=firing_step,
+            frame_index=frame_index,
+            min1_reminimized=reminimized,
             note=f"{traj_note}nu0={nu0:.3e} Hz outside [{NU0_MIN_HZ:.0e},{NU0_MAX_HZ:.0e}]",
         )
 
     return GeometryRecord(
-        **base, status=RecoveryStatus.OK, nu0_Hz=nu0, Ea_catalogue_eV=ea_cat,
-        Ea_recovered_eV=ea_cat, n_free=n_free, firing_step=firing_step,
-        frame_index=frame_index, min1_reminimized=reminimized, saddle_mode="cluster",
+        **base,
+        status=RecoveryStatus.OK,
+        nu0_Hz=nu0,
+        Ea_catalogue_eV=ea_cat,
+        Ea_recovered_eV=ea_cat,
+        n_free=n_free,
+        firing_step=firing_step,
+        frame_index=frame_index,
+        min1_reminimized=reminimized,
+        saddle_mode="cluster",
         note=f"{traj_note}frozen-boundary partial Hessian (n_zero_modes=0)",
     )
 
@@ -483,14 +549,23 @@ def run_buckets(
     buckets: dict[tuple[str, str], BucketRecord] = {}
     geoms: list[GeometryRecord] = []
     for i, t in enumerate(targets):
-        rec = recover_event_nu0(t, potential_path, free_radius=free_radius, dx=dx,
-                                verify_trajectory=verify_trajectory)
+        rec = recover_event_nu0(
+            t, potential_path, free_radius=free_radius, dx=dx, verify_trajectory=verify_trajectory
+        )
         geoms.append(rec)
         key = (t.family_id, t.family_bucket_id)
-        buckets.setdefault(key, BucketRecord(t.family_id, t.family_bucket_id, T_K)).geometries.append(rec)
+        buckets.setdefault(
+            key, BucketRecord(t.family_id, t.family_bucket_id, T_K)
+        ).geometries.append(rec)
         if progress:
-            tag = rec.status.value if not rec.ok else f"{rec.nu0_Hz / 1e12:.2f} THz"
-            print(f"  [{i + 1}/{len(targets)}] {t.family_id}/{t.family_bucket_id} idx={t.idx_ref}: {tag}")
+            tag = (
+                rec.status.value
+                if not rec.ok or rec.nu0_Hz is None
+                else f"{rec.nu0_Hz / 1e12:.2f} THz"
+            )
+            print(
+                f"  [{i + 1}/{len(targets)}] {t.family_id}/{t.family_bucket_id} idx={t.idx_ref}: {tag}"
+            )
     return list(buckets.values()), geoms
 
 
@@ -507,7 +582,9 @@ def write_outputs(
     ``build_family_rate_table.load_family_nu0`` joins; we roll buckets up to the
     family median so that existing join keeps working unchanged.
     """
-    _upsert(bucket_csv, [b.to_row() for b in buckets], keys=("family_id", "family_bucket_id", "T_K"))
+    _upsert(
+        bucket_csv, [b.to_row() for b in buckets], keys=("family_id", "family_bucket_id", "T_K")
+    )
 
     if family_csv is not None:
         fam: dict[str, list[float]] = {}
@@ -533,7 +610,7 @@ def write_outputs(
         pd.DataFrame([g.to_row() for g in geoms]).to_csv(geometry_csv, index=False)
 
 
-def _upsert(csv_path: str | Path, rows: list[dict], keys: tuple[str, ...]) -> None:
+def _upsert(csv_path: str | Path, rows: list[dict[str, object]], keys: tuple[str, ...]) -> None:
     """Idempotent upsert: replace rows matching ``keys``, keep the rest."""
     path = Path(csv_path)
     new = pd.DataFrame(rows)
@@ -541,6 +618,7 @@ def _upsert(csv_path: str | Path, rows: list[dict], keys: tuple[str, ...]) -> No
         return
     if path.is_file():
         old = pd.read_csv(path)
+
         # normalise key dtypes to string for a stable match
         def _key_df(df: pd.DataFrame) -> pd.Series:
             return df[list(keys)].astype(str).agg("|".join, axis=1)
