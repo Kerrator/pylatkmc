@@ -4,6 +4,8 @@ Guidance for Claude Code in this repository. This file + `docs/` are authoritati
 claim against source. (The old `.agents/AGENT.md` was **deleted** — it documented a retired
 flat-rate-cube / `ratebuilder.py` / `.kmcrt` architecture that no longer exists.)
 
+Keep papers, research notes and internal memos private. See [public content](CONTRIBUTING.md#public-content) for citation rules.
+
 ## What pylatkmc is
 
 Species-aware **on-lattice kinetic Monte Carlo** (FCC), v0.3, Python 3.10–3.13. A TOML model spec
@@ -43,7 +45,7 @@ prefactors); **the core never imports it**. Install via `pip install -e ".[inges
 | `ni_dissolution_demo` | electrochemical dissolution demo; reuses `ni_fe_cr_v1`'s catalogue for hops + an analytical `[dissolution]` family from a local `epsilon_table.toml` | **yes** — `family_table` points at `../ni_fe_cr_v1/data/` |
 | `nife_sharedhop`, `nicr_sharedhop`, `nife_sharedhop_fe`, `nicr_sharedhop_cr` | dealloying controls: tier-1 NiFe / NiCr w9 models with ONE hop table for both species (the alloy's Ni F4 fit, or for the `_fe` / `_cr` models the dissolver's own Fe / Cr fit); only Fe / Cr dissolves. The two NiCr models floor hop barriers at 0.22 eV for n = 1, 2, 3 (Fu & Tsong 2000 Ni adatom, interim stand-in for Cr) and set `hop_min_final_coordination = 1` | **yes, but only with** `tools/gen_mapped_hop_model.py` (command in each spec header) — `pylatkmc-gen build` skips the unknown hop family (`hop_ni`/`hop_fe`/`hop_cr`; no hops at all) and lets Ni dissolve |
 | `nicr_sharedhop_cr_ctrlhop`, `nicr_sharedhop_cr_hybridhop` | DIAGNOSTIC variants of `nicr_sharedhop_cr` for the parting-limit ratio scan; only the hop table differs. `ctrlhop` uses the Au-Ag control law Ea = 0.3115 n for every bucket; `hybridhop` keeps the floored Cr F4 law for n <= 4 and uses 0.3115 n for n >= 5. Not campaign models | same as above (`--hop hop_cr=Ni,Cr --dissolver Cr`, command in each spec header) |
-| `nicr_sharedhop_cr_mehl001`, `nicr_sharedhop_cr_slope032` | DIAGNOSTIC variants of `nicr_sharedhop_cr` for the parting-limit composition scan: floored Cr F4 for n <= 4 and a steeper n >= 5 law from the Mehl 1999 Ni(001) EAM fit (0.322 eV per in-plane neighbour); `mehl001` uses its 0.610 eV isolated-adatom term (0.610 + 0.322 (n - 4)), `slope032` is continuous at n = 4 (0.53207 + 0.322 (n - 4)). Not campaign models | same as above (`--hop hop_cr=Ni,Cr --dissolver Cr`, command in each spec header) |
+| `nicr_sharedhop_cr_mehl001`, `nicr_sharedhop_cr_slope032` | DIAGNOSTIC variants of `nicr_sharedhop_cr` for the parting-limit composition scan: floored Cr F4 for n <= 4, then Ea = E0 + 0.322 (n - 4) eV (slope from Mehl et al. 1999). E0 is 0.610 eV for `mehl001` and 0.53207 eV for `slope032` (continuous at n = 4). Not campaign models | same as above (`--hop hop_cr=Ni,Cr --dissolver Cr`, command in each spec header) |
 | `nicr_sharedhop_cr_mehl001_m3x141`, `nicr_sharedhop_cr_mehl001_m3x120` | DIAGNOSTIC variants of `nicr_sharedhop_cr_mehl001` (move-ablation arm M3): mehl001 plus the opt-in `[exchange]` family (`pylatkmc/exchange.py`), an exposed atom (>= 1 Vacant 1NN) swapping labels with a 1NN atom of the other species (Ni/Cr) in the layer below, both orientations at `Ea_eV` = 1.41 (EAM A4x adatom exchange on Ni(100)) / 1.20 eV (sensitivity), `prefactor_Hz` = 1e13, coordination-independent. Not campaign models | same as above (`--hop hop_cr=Ni,Cr --dissolver Cr`, command in each spec header) |
 
 All of them also **compile** standalone from their committed `generated/` proclist. The catalogue
@@ -260,5 +262,5 @@ by `configure-engineering-workflow` (2026-07-17):
 - **Triage labels** (`docs/agents/triage-labels.md`): the five canonical roles keep their default
   strings (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded
   in each issue file's `Status:` line.
-- Read the [public repository rules](CONTEXT.md) before staging changes. See
-  [domain documentation](docs/agents/domain.md) for the project glossary and decision records.
+- **Domain docs** (`docs/agents/domain.md`): single-context — `CONTEXT.md` + `docs/adr/` at the
+  repo root (neither exists yet; skills proceed silently until they do).

@@ -3,6 +3,16 @@
 Thanks for your interest. pylatkmc is an early-stage research code; bug
 reports, model contributions, and small focused PRs are all welcome.
 
+## Public content
+
+Keep citations brief. Name the source of a feature, equation or parameter.
+Keep papers, quotations, literature reviews, research notes and internal
+memos in private storage. Before committing, check the staged diff for
+copied passages and private links, including in model specs and comments.
+
+Run `python tools/check_public_content.py` from the repository root to check
+the Git index for PDFs and tracked files that match ignore rules.
+
 ## Development setup
 
 ```bash

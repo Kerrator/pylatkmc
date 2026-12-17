@@ -89,6 +89,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -e ".[dev]"
+      - name: Check public content
+        run: python tools/check_public_content.py
       - name: ruff check
         run: ruff check pylatkmc/ tests/ tools/
       - name: ruff format --check

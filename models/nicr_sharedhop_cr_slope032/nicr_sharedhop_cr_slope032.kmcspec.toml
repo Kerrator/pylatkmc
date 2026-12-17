@@ -1,8 +1,7 @@
 # nicr_sharedhop_cr_slope032 - DIAGNOSTIC variant of nicr_sharedhop_cr (parting-limit composition scan, 2026-12-10).
 # Only change: the shared hop table, a steeper high-coordination law with no frozen bucket:
 #   Ea(n) = floored Cr F4 for n <= 4; for n >= 5, Ea(n) = Ea_F4(4) + 0.322*(n - 4) = 0.53207 +
-#   0.322*(n - 4) eV, continuous at n = 4 (the Mehl 1999 Ni(001) per-bond slope on top of the Cr F4
-#   adatom value)
+#   0.322*(n - 4) eV, continuous at n = 4 (slope from Mehl et al. 1999).
 # Dissolution, the landing gate (1), species and slab rules are nicr_sharedhop_cr unchanged.
 # Not a campaign model.
 #
