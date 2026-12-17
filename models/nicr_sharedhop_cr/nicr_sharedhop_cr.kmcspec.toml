@@ -2,12 +2,9 @@
 #
 # One change from the tier-1 species-split model (Pub 4 tier1_nicr_w9): BOTH species hop with the
 # SAME barrier table, the Cr pooled F4 fit of that alloy (Pub 4 F4-Cr: Ea_old = -0.17757 + 0.17741 n).
-# The shared table is species-blind, which is the part of the comparison that matches Erlebacher.
-# Erlebacher's n*E_b has no intercept (Ea(1) = 0.15 eV). This fit has a negative intercept, and
-# low-coordination barriers are floored:
+# The fit has a negative intercept, so the model floors low-coordination barriers:
 #   Ea(n) = max(Ea_old(n), 0.22),  Ea_old(n) = max(0, -0.17757 + 0.17741*n),  n = 12 - nv1.
-# The floor is Fu & Tsong 2000, field-ion microscopy: Ni adatom on Ni(111), 0.22 +/- 0.02 eV.
-# It is a Ni value standing in for Cr until computed low-n barriers exist (interim). Only n = 3, 2, 1
+# The Ni floor (Fu & Tsong 2000) is a temporary proxy for Cr at low n. Only n = 3, 2, 1
 # (nv1 = 9, 10, 11) can move; nv1 = 1..8 stay on Ea_old. For this fit nv1=9 is already above the
 # floor. Everything else is the tier-1 w9 model:
 #   - NN surface hops, both species, buckets nv1 = 1..11, nu = 1e13 s^-1.

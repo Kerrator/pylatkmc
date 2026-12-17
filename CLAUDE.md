@@ -260,5 +260,5 @@ by `configure-engineering-workflow` (2026-07-17):
 - **Triage labels** (`docs/agents/triage-labels.md`): the five canonical roles keep their default
   strings (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded
   in each issue file's `Status:` line.
-- **Domain docs** (`docs/agents/domain.md`): single-context — `CONTEXT.md` + `docs/adr/` at the
-  repo root (neither exists yet; skills proceed silently until they do).
+- Read the [public repository rules](CONTEXT.md) before staging changes. See
+  [domain documentation](docs/agents/domain.md) for the project glossary and decision records.

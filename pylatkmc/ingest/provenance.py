@@ -30,9 +30,7 @@ class RecoveryStatus(str, Enum):
     ERROR = "error"  # unexpected exception (message in `note`)
 
 
-# Physical sanity band for an FCC-metal Vineyard prefactor (Hz). Values outside
-# this are flagged (not silently averaged in). 1–50 THz brackets the FCC-Ni
-# literature range (~5–30 THz) with margin.
+# Flag FCC-metal Vineyard prefactors outside 1–50 THz before averaging.
 NU0_MIN_HZ = 1.0e12
 NU0_MAX_HZ = 5.0e13
 

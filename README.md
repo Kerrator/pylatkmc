@@ -20,8 +20,7 @@ discovered at high vacancy density can no longer fire on configurations
 that don't match. Cross-T validation on the 22×22×20 ni_fe_cr_v1 slab
 (8 temperatures × 10 vacancy counts × 4 MPI replicas):
 
-  - Mean Arrhenius **Eₐ = 0.485 eV** (literature surface-Ni vacancy
-    diffusion is 0.30–0.50 eV)
+  - Mean Arrhenius **Eₐ = 0.485 eV**
   - **Eₐ = 0.627 eV with R² = 0.999** for n_vac = 1 (essentially
     perfect Arrhenius)
   - Codegen and runtime are byte-deterministic across runs

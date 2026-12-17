@@ -91,3 +91,25 @@ COPILOT.md
 # without running `pylatkmc-gen build` first. The committed generated
 # files are regenerated from the spec via codegen and are tested by
 # tests/unit_py/test_codegen.py.
+
+# Papers and literature notes belong in the private Home repository.
+*.[pP][dD][fF]
+[Pp]apers/
+[Ll]iterature/
+litrev/
+paper-notes/
+literature-notes/
+literature-review/
+paper-summaries/
+full-text/
+fulltext/
+full_text/
+quote-extracts/
+quote_extracts/
+quotes/
+_SUMMARIES.md
+LITERATURE.md
+DEEP_RESEARCH_*
+RESEARCH_GAPS_AUDIT_*
+/docs/design/onlattice/*CROSSCHECK_*.md
+/docs/design/onlattice/PHASEC_RATE_MODEL_DECISION.md
