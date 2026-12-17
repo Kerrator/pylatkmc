@@ -1,5 +1,5 @@
 # nicr_sharedhop_cr_ctrlhop - DIAGNOSTIC variant of nicr_sharedhop_cr (parting-limit ratio scan, 2026-12-10).
-# Only change: the shared hop table (control-hop swap: Ea(n) = 0.3115*n for every bucket (the Au-Ag control ctrl_auag623 law, Erlebacher E_b scaled by 623/300), no floor).
+# Both species use Ea(n) = 0.3115*n eV without a floor (Au-Ag control based on Erlebacher).
 # Dissolution, the landing gate (1), species and slab rules are nicr_sharedhop_cr unchanged.
 # Not a campaign model: it isolates which part of the hop law sets the parting limit.
 #

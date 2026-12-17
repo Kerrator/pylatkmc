@@ -111,8 +111,8 @@ uses the global `k0`. Rates are computed at the **runtime** temperature (one bin
 
 - **Coverage:** `pylatkmc-gen provenance` (or the `nu0_source` column) should show which families are
   `trajectory_bucket` / `family` / `k0`.
-- **Cross-validation:** recovered surface_1NN `nv1=0_nv2=1` ν₀ ≈ canonical 13.13 THz; all ν₀ in the
-  5–30 THz FCC-Ni band (flagged otherwise).
+- **Cross-validation:** recovered surface_1NN `nv1=0_nv2=1` ν₀ ≈ 13.13 THz.
+  The recovery gate accepts 1–50 THz inclusive and flags values outside that range.
 - **Full-system boundary check** (`tools/htst_fullsystem_xcheck.py`): for events that fired
   on-cadence, the 128-atom cluster-direct ν₀ agrees with the full-slab-boundary ν₀ to **9–16 %**
   (ratio 1.09–1.16, IRA alignment RMSD ~0.00 Å) — confirming the cluster frozen boundary is

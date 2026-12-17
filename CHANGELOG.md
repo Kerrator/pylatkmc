@@ -104,7 +104,7 @@ All notable changes to pylatkmc are documented here, following
   `E_bare = sum_j eps(mover, neighbour_j)` over occupied 1NN neighbours.
   - Shared `pylatkmc/dissolution_rate.py` (duplicated byte-identically in
     `pyKMC-develop/pykmc/`) + canonical `epsilon_table.toml` anchored to DFT
-    (Ke & Taylor 2020: ~9-coordinated Ni terrace `E_bare ~ 1.8 eV`).
+    (Ke & Taylor 2020).
   - `translator.translate_dissolution_family` emits one 1-action Process per
     (mover, occupied-neighbour histogram) for coordinations in `[min, max]`,
     gated by exact occupied-species `ShellCondition`s at the anchor's 1NN shell
@@ -328,8 +328,7 @@ temperatures, 500k steps × 4 MPI replicas):
 | 4 | 0.239 | 0.482 | 0.971 |
 | 5–10 | 0.22–0.26 | 0.40–0.49 | 0.92–0.98 |
 
-Mean v0.3 Eₐ = **0.485 eV** — squarely in the literature range for Ni
-surface-vacancy diffusion (0.30–0.50 eV).
+Mean v0.3 Eₐ = **0.485 eV**.
 
 ### Test totals
 

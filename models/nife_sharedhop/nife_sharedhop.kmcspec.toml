@@ -1,8 +1,8 @@
 # nife_sharedhop — shared-hop dealloying control (UNENE comparison against Au-Ag Erlebacher).
 #
 # One change from the tier-1 species-split model (Pub 3 tier1_nife_w9): BOTH species hop with the
-# SAME barrier table, the Ni pooled F4 fit of that alloy (Pub 3 F4: Ea = -0.99366 + 0.34906 n), so the hop law is
-# species-blind like Erlebacher's n*E_b. Everything else is the tier-1 w9 model:
+# SAME barrier table, the Ni pooled F4 fit of that alloy (Pub 3 F4: Ea = -0.99366 + 0.34906 n).
+# Everything else follows the tier-1 w9 model:
 #   - NN surface hops, both species, Ea(n) = max(0, c0 + c1*n), n = 12 - nv1,
 #     buckets nv1 = 1..11 (hops uncapped), nu = 1e13 s^-1
 #   - Fe dissolution ONLY (Ni never dissolves), k = nu_E*exp(-(E_bare - phi)/kBT),
