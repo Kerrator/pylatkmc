@@ -31,8 +31,13 @@ the incremental replay build and checks its build manifest.
 Create a builder FCC(100) slab with no initial vacancies in the metal, at
 least one vacant adatom layer, no extra vacuum spacing and a pure Ni bilayer.
 The substrate tool requires a new destination and reports the exact alloy
-counts. Only the two base planes are replaced. The original random placement
-of the alloy is preserved.
+counts and atomic percentages. Only the two base planes are replaced. The
+original random placement of the alloy is preserved. It also accepts Fe, so a
+slab can hold Ni, Fe and Cr together. The parting tools on this page refuse such
+a slab. Run it directly with a model that has hop rates for all three. None is
+committed here (`ni_fe_cr_v1` moves only Ni), and a model without them leaves the
+others frozen without a warning. Generate one with `tools/gen_mapped_hop_model.py`,
+for example `--hop FAMILY=Ni,Fe,Cr --dissolver Fe`.
 
 ```sh
 python tools/build_initial_config.py --nx 24 --ny 24 --nz 28 --n-adatom-layers 3 \

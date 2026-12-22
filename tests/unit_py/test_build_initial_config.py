@@ -8,17 +8,19 @@ from pathlib import Path
 
 import pytest
 
-from tools.slab_substrate_patch import Slab, patch
+from tools.slab_substrate_patch import CR, FE, NI, Slab, patch
 
 BUILDER = Path(__file__).resolve().parents[2] / "tools" / "build_initial_config.py"
 
 
-def build(path: Path, args: str, hash_seed: int) -> None:
-    subprocess.run(
+def build(path: Path, args: str, hash_seed: int) -> str:
+    return subprocess.run(
         [sys.executable, str(BUILDER), *args.split(), "-o", str(path)],
         env={**os.environ, "PYTHONHASHSEED": str(hash_seed)},
         check=True,
-    )
+        capture_output=True,
+        text=True,
+    ).stdout
 
 
 # Complete files from de7dede1, including the header, float32 positions,
@@ -61,6 +63,29 @@ def test_seeded_alloy_and_frozen_base(tmp_path: Path, hash_seed: int) -> None:
     assert hashlib.sha256(frozen.read_bytes()).hexdigest() == (
         "8cf9f039bd26b9e55c769b15aa0168269680ec5ed278fbb7ceb91b1e81160516"
     )
+
+
+def test_three_species_composition(tmp_path: Path) -> None:
+    """Builder and patcher report the atoms in the file, not the request or a subset."""
+    raw, dest = tmp_path / "raw.kmcinit", tmp_path / "slab.kmcinit"
+    printed = build(
+        raw,
+        "--nx 12 --ny 12 --nz 10 --n-adatom-layers 3 --seed 447 --n-vacancies 0 "
+        "--composition Ni20_Fe77_Cr3",
+        1,
+    )
+    report = patch(raw, dest)
+    slab = Slab.read(raw, backed=False, alloy=(NI, FE, CR))
+    patched = Slab.read(dest, alloy=(NI, FE, CR)).species
+    assert patched == bytes([NI]) * 288 + slab.species[288:]
+    line = printed.split("composition: ")[1].split(" in ")[0]
+    for name, code in (("Ni", NI), ("Fe", FE), ("Cr", CR)):
+        made = float(line.split(name + " ")[1].split("%")[0])
+        assert made == pytest.approx(100 * slab.species.count(code) / 1440, abs=0.1)
+        true = 100 * patched[288:1440].count(code) / 1152
+        assert report["at_pct"][name] == pytest.approx(true, abs=0.1)
+    with pytest.raises(ValueError, match="species"):
+        Slab.read(dest)  # the NiCr parting tools use this default
 
 
 @pytest.mark.parametrize("layers", [4, 7, 128])

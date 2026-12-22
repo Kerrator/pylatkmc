@@ -8,6 +8,12 @@ All notable changes to pylatkmc are documented here, following
 
 ### Added
 
+- **Slabs with Ni, Fe and Cr together.** `tools/slab_substrate_patch.py` accepts Fe
+  in the alloy as well as Ni and Cr and reports every species in `at_pct`.
+  `Slab.read` still refuses Fe by default, so the NiCr parting tools are unchanged.
+  `tools/build_initial_config.py` prints the composition it drew beside the one
+  requested. Slab files are unchanged.
+
 - **Surface place-exchange family (`[exchange]`, opt-in).** `pylatkmc/exchange.py` emits a
   2-action species swap between an exposed atom (>= `min_vacant_nn1` Vacant 1NN) and a 1NN atom
   of the other species of `exchange.species` in the layer below (`NC_NN1_DOWN_*`), both
