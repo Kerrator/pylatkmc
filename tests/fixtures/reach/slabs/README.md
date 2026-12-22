@@ -11,7 +11,7 @@ python tools/build_initial_config.py --nx X --ny X --nz Z --composition NiA_FeB 
 ```
 
 followed by setting every site of layers 0 and 1 to Ni (species code 1), as
-`slab_substrate_patch.py slab.kmcinit 2` does, and gzip level 9 with mtime 0.
+`slab_substrate_patch.py slab.kmcinit patched.kmcinit` does, and gzip level 9 with mtime 0.
 
 | File | X | Z | A | B |
 |---|---|---|---|---|

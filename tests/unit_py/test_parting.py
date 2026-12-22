@@ -50,7 +50,7 @@ def slab(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("slab")
     raw = make_slab(root / "fe", "tier1_8x8x10")
     with pytest.raises(ValueError, match="species"):
-        patch(raw, root / "reject")
+        Slab.read(raw, backed=False)
     image = Kmcinit.read(raw)
     for i, v in enumerate(image.species):
         if v == 2 or i < 128:

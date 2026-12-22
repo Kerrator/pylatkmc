@@ -1,4 +1,8 @@
-"""Validate a builder FCC(100) NiCr slab and write a new Ni-backed copy."""
+"""Validate a builder FCC(100) slab of Ni, Fe and Cr and write a new Ni-backed copy.
+
+``Slab.read`` accepts only Ni and Cr unless told otherwise, because the parting tools that
+share it are NiCr-only.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +22,7 @@ if TYPE_CHECKING or __package__:
 else:
     from kmcfmt import INITCONFIG_MAGIC, read_header, write_header
 
-VAC, NI, CR = 0, 1, 3
+VAC, NI, FE, CR = 0, 1, 2, 3
 
 
 def require(ok: object, message: str) -> None:
@@ -97,7 +101,7 @@ class Slab:
         return int(self.header["n_layers"])
 
     @classmethod
-    def read(cls, path: Path, *, backed: bool = True) -> Slab:
+    def read(cls, path: Path, *, backed: bool = True, alloy: tuple[int, ...] = (NI, CR)) -> Slab:
         raw = path.read_bytes()
         stream = io.BytesIO(raw)
         h = canonical_header(stream)
@@ -133,9 +137,7 @@ class Slab:
             expected_class = 0 if z == full - 1 else 1 if z == full - 2 else 2
             require(raw[layer + n + site] == expected_class, "wrong site class")
             sp = raw[offset + site]
-            require(
-                sp in (NI, CR) if z < full else sp == VAC, f"bad initial species/mask {site + 1}"
-            )
+            require(sp in alloy if z < full else sp == VAC, f"bad initial species/mask {site + 1}")
             if backed and z < 2:
                 require(sp == NI, "expected two pure Ni base layers")
         slab = cls(h, raw, offset, positions)
@@ -193,7 +195,10 @@ class Slab:
 
     def composition(self) -> dict[str, int]:
         alloy = self.species[2 * self.area : (self.alloy + 2) * self.area]
-        return {"Ni": alloy.count(NI), "Cr": alloy.count(CR)}
+        counts = {"Ni": alloy.count(NI), "Cr": alloy.count(CR)}
+        if FE in alloy:
+            counts["Fe"] = alloy.count(FE)
+        return counts
 
 
 def builder_record(slab: Slab, cr_pct: int, *, raw: bool = False) -> dict[str, Any]:
@@ -236,7 +241,7 @@ def builder_record(slab: Slab, cr_pct: int, *, raw: bool = False) -> dict[str, A
 def patch(
     source: Path, dest: Path, *, cr_pct: int | None = None, record: Path | None = None
 ) -> dict[str, Any]:
-    slab = Slab.read(source, backed=False)
+    slab = Slab.read(source, backed=False, alloy=(NI, FE, CR))
     if record is None and cr_pct is not None:
         raise ValueError("supply --cr-pct and --record together")
     if record is not None:
@@ -251,10 +256,12 @@ def patch(
         with record.open("x") as fp:
             json.dump(metadata, fp, sort_keys=True)
     counts = slab.composition()
+    percent = {name: 100 * count / sum(counts.values()) for name, count in counts.items()}
     return {
-        "patched": slab.species[:n].count(CR),
+        "patched": n - slab.species[:n].count(NI),
         "alloy": counts,
-        "Cr_at_pct": 100 * counts["Cr"] / sum(counts.values()),
+        "at_pct": percent,
+        "Cr_at_pct": percent["Cr"],
         "seed": slab.header["seed"],
     }
 

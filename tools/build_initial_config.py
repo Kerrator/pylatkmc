@@ -402,7 +402,13 @@ def main() -> int:
         f"subsurface={int((site_class == 1).sum())}, "
         f"bulk_like={int((site_class == 2).sum())}"
     )
-    print(f"  composition: {composition_report}")
+    atoms = species[species != 0]
+    made = ", ".join(
+        f"{name} {100 * np.count_nonzero(atoms == code) / atoms.size:.2f}%"
+        for name, code in SPECIES_ID.items()
+        if code in atoms
+    )
+    print(f"  composition: {made} in {args.nz} planes (asked for {composition_report})")
     print(
         "  species hist: "
         + ", ".join(
