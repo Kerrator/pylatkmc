@@ -1,0 +1,48 @@
+# ni100_flat — vacancies in the top layer of a flat, clean Ni(100) slab.
+#
+# data/rate_lookup_table_family.csv holds the 22 surface_1NN_inplane rows of ni_example's table
+# and no others, so a vacancy that starts in the top layer stays there. Refresh it with that table.
+#
+# The other translated families are left out. None has a layer test, and on a flat surface what
+# they emit is not what pyKMC recorded:
+#   subsurface_1NN_inplane           88 % of its events need an adatom, 12 % are surface hops
+#   subsurface_2NN_diagonal          every event needs an adatom
+#   subsurface_migration_interlayer  all but 5 of 6,139 events need an adatom
+#   subsurface_interlayer_hop        a real way down: a layer-2 atom climbs into a surface vacancy,
+#                                    1.02 to 1.08 eV. pyKMC never selected it, and its coordination
+#                                    threshold of 8 kept nearly all such events off the event list.
+#                                    The recorded return, surface_interlayer_hop (0.00 to 0.18 eV),
+#                                    is emitted in the wrong direction, so a vacancy that went down
+#                                    would come back far too slowly and could go deeper.
+#
+# Known limits: a barrier depends on the vacancies around the moving atom, not on those around its
+# landing site, so vacancy pairs are bound too weakly; and row shifts of two or three atoms (10 %
+# of the events) are averaged into the hop barriers.
+#
+# Constant prefactor: the pyKMC runs behind the table used k0 = 10 ps^-1 for every rate.
+
+name    = "ni100_flat"
+lattice = "fcc"
+
+species = ["Vacant", "Ni"]
+
+[[shells]]
+name = "nn1"
+cutoff_mult = 1.05    # FCC 1NN
+
+[[shells]]
+name = "nn2"
+cutoff_mult = 1.50    # FCC 2NN (~sqrt(2) * d_nn)
+
+# vestigial in v0.3 (loader requires it; nothing consumes it)
+[[key.axes]]
+name = "mover_species"
+kind = "enum"
+max  = 1
+skip_vacant = true
+
+[rate_data]
+family_table    = "data/rate_lookup_table_family.csv"
+temperature_K   = 500.0          # runtime T comes from input.ini (rates are runtime-evaluated)
+k0_Hz           = 1.0e13
+prefactor_style = "constant"
