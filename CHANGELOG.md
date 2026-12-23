@@ -8,6 +8,13 @@ All notable changes to pylatkmc are documented here, following
 
 ### Added
 
+- **Model `ni100_flat`: vacancies on a flat Ni(100) surface.** It holds only the
+  `surface_1NN_inplane` rows of `ni_example`'s table, with k0 = 1e13 Hz, so top-layer vacancies
+  stay in the top layer. In the models that use the whole pure-Ni table (`ni_example`,
+  `ni_fe_cr_v1`, `ni_dissolution_demo`), families that have no layer test, most of whose events
+  need an adatom, also fire on top-layer vacancies and take them below the surface. Those models
+  are unchanged: do not use them for vacancies on a flat surface.
+
 - **Surface place-exchange family (`[exchange]`, opt-in).** `pylatkmc/exchange.py` emits a
   2-action species swap between an exposed atom (>= `min_vacant_nn1` Vacant 1NN) and a 1NN atom
   of the other species of `exchange.species` in the layer below (`NC_NN1_DOWN_*`), both

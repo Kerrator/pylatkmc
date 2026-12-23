@@ -41,6 +41,7 @@ prefactors); **the core never imports it**. Install via `pip install -e ".[inges
 | Model | What | Regenerates in a bare clone? |
 |---|---|---|
 | `ni_example` | self-contained pure-Ni demo; **vendors** its catalogue in `data/` | **yes** — start here |
+| `ni100_flat` | vacancies on a flat Ni(100) surface: only the `surface_1NN_inplane` rows of `ni_example`'s table, constant k0. With the whole table, top-layer vacancies sink below the surface | **yes** — vendors its 22 rows in `data/` |
 | `ni_fe_cr_v1` | production Ni-Fe-Cr | **yes** — vendors `data/rate_lookup_table_family.csv`, a byte-identical copy of `ni_example`'s pure-Ni table (no Fe/Cr rows yet) |
 | `ni_dissolution_demo` | electrochemical dissolution demo; reuses `ni_fe_cr_v1`'s catalogue for hops + an analytical `[dissolution]` family from a local `epsilon_table.toml` | **yes** — `family_table` points at `../ni_fe_cr_v1/data/` |
 | `nife_sharedhop`, `nicr_sharedhop`, `nife_sharedhop_fe`, `nicr_sharedhop_cr` | dealloying controls: tier-1 NiFe / NiCr w9 models with ONE hop table for both species (the alloy's Ni F4 fit, or for the `_fe` / `_cr` models the dissolver's own Fe / Cr fit); only Fe / Cr dissolves. The two NiCr models floor hop barriers at 0.22 eV for n = 1, 2, 3 (Fu & Tsong 2000 Ni adatom, interim stand-in for Cr) and set `hop_min_final_coordination = 1` | **yes, but only with** `tools/gen_mapped_hop_model.py` (command in each spec header) — `pylatkmc-gen build` skips the unknown hop family (`hop_ni`/`hop_fe`/`hop_cr`; no hops at all) and lets Ni dissolve |

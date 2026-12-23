@@ -4,6 +4,9 @@ A small, fully **self-contained** model for trying pylatkmc end to end: a single
 vacancy diffusing on an FCC Ni(100) slab, with the move catalogue **learned from
 real off-lattice pyKMC data** that is vendored right here in the repo.
 
+For vacancies on a flat surface use [`ni100_flat`](../ni100_flat/): with the whole table used
+here, a top-layer vacancy sinks below the surface.
+
 It ships its training table under [`data/`](data/), so a fresh clone of *just*
 pylatkmc can **regenerate** it with `pylatkmc-gen build` — no sibling directories
 required. (The other models vendor theirs the same way.)
